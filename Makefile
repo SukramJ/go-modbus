@@ -96,18 +96,26 @@ check: vet fmt-check lint test ## the pre-commit / pre-push gate
 FUZZTIME ?= 5m
 COVER_MIN ?= 90
 
+# Packages whose Fuzz* targets the two fuzz recipes run: the codec in
+# ./protocol and the client against a hostile device in the module root.
+FUZZ_PKGS ?= ./protocol .
+
 .PHONY: fuzz-smoke
-fuzz-smoke: ## run every Fuzz target in ./protocol for 10s each (CI smoke gate)
-	@for fn in $$($(GO) test ./protocol -list '^Fuzz' | grep '^Fuzz'); do \
-	  echo "== fuzz-smoke: $$fn (10s) =="; \
-	  $(GO) test ./protocol -run '^$$' -fuzz "^$$fn$$" -fuzztime=10s; \
+fuzz-smoke: ## run every Fuzz target in FUZZ_PKGS for 10s each (CI smoke gate)
+	@for pkg in $(FUZZ_PKGS); do \
+	  for fn in $$($(GO) test $$pkg -list '^Fuzz' | grep '^Fuzz'); do \
+	    echo "== fuzz-smoke: $$pkg $$fn (10s) =="; \
+	    $(GO) test $$pkg -run '^$$' -fuzz "^$$fn$$" -fuzztime=10s; \
+	  done; \
 	done
 
 .PHONY: fuzz
-fuzz: ## run every Fuzz target in ./protocol for FUZZTIME (default 5m)
-	@for fn in $$($(GO) test ./protocol -list '^Fuzz' | grep '^Fuzz'); do \
-	  echo "== fuzz: $$fn (fuzztime=$(FUZZTIME)) =="; \
-	  $(GO) test ./protocol -run '^$$' -fuzz "^$$fn$$" -fuzztime=$(FUZZTIME); \
+fuzz: ## run every Fuzz target in FUZZ_PKGS for FUZZTIME (default 5m)
+	@for pkg in $(FUZZ_PKGS); do \
+	  for fn in $$($(GO) test $$pkg -list '^Fuzz' | grep '^Fuzz'); do \
+	    echo "== fuzz: $$pkg $$fn (fuzztime=$(FUZZTIME)) =="; \
+	    $(GO) test $$pkg -run '^$$' -fuzz "^$$fn$$" -fuzztime=$(FUZZTIME); \
+	  done; \
 	done
 
 .PHONY: cover-check

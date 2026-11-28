@@ -89,5 +89,5 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
-      - name: fuzz smoke (10s per ./protocol Fuzz target)
+      - name: fuzz smoke (10s per Fuzz target in ./protocol and the module root)
         run: make fuzz-smoke

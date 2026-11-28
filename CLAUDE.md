@@ -40,6 +40,7 @@ client_test.go          client behaviour against modbustest.Server
 scriptedconn_test.go    in-memory net.Conn that pins the exact instant a read completes (cancel-hook races)
 protocol/mbap.go        MBAP header + FC03/FC06 PDU encode/decode, ExceptionError
 protocol/*_test.go      golden-frame tests and fuzz targets
+fuzz_test.go            client fuzz target against a hostile device (scriptedConn with a reply hook)
 protocol/testdata/      pymodbus-generated golden frames + generate_vectors.py / cross_check.py
 modbustest/server.go    exported mock device: Server, Handler, FC03/FC06/Exception helpers
 modbustest/bank.go      Bank: simulated holding-register file (read-only addresses, read cap, write log, write hook)
@@ -55,7 +56,7 @@ All defined in the `Makefile` (`make help` lists them):
 make setup       # install pinned gofumpt/golangci-lint/govulncheck + goimports, git hooks
 make test        # go test -race -count=1 ./...
 make check       # vet + fmt-check + lint + test — the pre-commit/pre-push gate
-make fuzz-smoke  # 10 s per Fuzz target in ./protocol (CI gate)
+make fuzz-smoke  # 10 s per Fuzz target in ./protocol and the root (CI gate)
 make fuzz        # FUZZTIME (default 5m) per target
 make cover-check # per-package coverage gate (COVER_MIN, default 90)
 make vuln        # govulncheck

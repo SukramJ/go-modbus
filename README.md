@@ -85,7 +85,7 @@ truncation) and `WithCloseAfterReply`.
 ```sh
 make setup       # install pinned tooling + git hooks
 make check       # vet + fmt-check + lint + test (the pre-push gate)
-make fuzz-smoke  # 10 s per protocol fuzz target
+make fuzz-smoke  # 10 s per fuzz target (codec and client)
 ```
 
 `protocol/testdata/` holds golden MBAP frames generated and cross-checked

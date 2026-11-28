@@ -42,6 +42,14 @@ type scriptedConn struct {
 	// i.e. once the client has consumed the whole response frame.
 	afterFinalRead func()
 	closed         bool
+	// reply, when set, replaces the canned FC03 answer: it receives the
+	// client's request frame and returns the exact bytes the "device"
+	// sends back (the hostile-device fuzz target scripts it).
+	reply func(req []byte) []byte
+	// chunk, when > 0, caps the bytes one Read serves (a dripping peer).
+	chunk int
+	// served counts the bytes Read handed to the client.
+	served int
 }
 
 func newScriptedConn() *scriptedConn {
@@ -94,8 +102,12 @@ func (s *scriptedConn) Read(p []byte) (int, error) {
 		s.mu.Unlock()
 		return 0, io.EOF
 	}
+	if s.chunk > 0 && len(p) > s.chunk {
+		p = p[:s.chunk]
+	}
 	n := copy(p, s.buf)
 	s.buf = s.buf[n:]
+	s.served += n
 	hook := s.afterFinalRead
 	drained := len(s.buf) == 0
 	s.mu.Unlock()
@@ -107,7 +119,8 @@ func (s *scriptedConn) Read(p []byte) (int, error) {
 }
 
 // Write decodes the outgoing MBAP frame and queues a matching FC03
-// reply, so the client's transaction-id and unit-id checks pass.
+// reply, so the client's transaction-id and unit-id checks pass — or,
+// when reply is set, whatever bytes reply returns for the request.
 func (s *scriptedConn) Write(p []byte) (int, error) {
 	s.mu.Lock()
 	if s.expired {
@@ -118,7 +131,16 @@ func (s *scriptedConn) Write(p []byte) (int, error) {
 		s.mu.Unlock()
 		return 0, net.ErrClosed
 	}
+	reply := s.reply
 	s.mu.Unlock()
+
+	if reply != nil {
+		out := reply(p)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.buf = append(s.buf, out...)
+		return len(p), nil
+	}
 
 	tid := binary.BigEndian.Uint16(p[0:2])
 	unit := p[6]
@@ -134,6 +156,20 @@ func (s *scriptedConn) Write(p []byte) (int, error) {
 	defer s.mu.Unlock()
 	s.buf = append(s.buf, frame...)
 	return len(p), nil
+}
+
+// servedBytes reports how many bytes Read has handed out so far.
+func (s *scriptedConn) servedBytes() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.served
+}
+
+// isClosed reports whether Close has been called.
+func (s *scriptedConn) isClosed() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.closed
 }
 
 func (s *scriptedConn) SetDeadline(t time.Time) error {
