@@ -3,7 +3,7 @@
 All notable changes to this project are documented in this file. The
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.3.0] - 2026-11-29
 
 ### Added
 
@@ -32,7 +32,6 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   with `protocol.ErrAddressOutOfRange` before anything is sent; a device
   answers such a request with ILLEGAL DATA ADDRESS. *Migration:* split a
   read that crosses the end of the address space.
-
 - **Behaviour change:** a call ended by the caller now says so.
   Cancelling the context during a transaction returns an error matching
   `context.Canceled`; a context deadline that expires mid-transaction
