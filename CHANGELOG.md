@@ -76,6 +76,11 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   context's error. The net error's text stays in the message but is no
   longer wrapped for a timeout. *Migration:* test
   `context.DeadlineExceeded` first, as for a transaction.
+- `modbustest.Bank` answers an FC03 quantity above 125 with ILLEGAL DATA
+  VALUE also without a `MaxRead` cap (it built an unencodable response
+  and failed the test), and checks the function code before the
+  request's length, so an unsupported function with a longer PDU (FC16)
+  answers ILLEGAL FUNCTION instead of ILLEGAL DATA VALUE.
 
 ## [0.2.0] - 2026-11-26
 
