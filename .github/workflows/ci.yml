@@ -138,7 +138,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # A fixed interpreter for pymodbus instead of whatever python3 the
+      # runner image carries (the version the cross-check was last run with).
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14.2"
       - name: golden frames against the pinned pymodbus
+        run: make cross-check
         run: make cross-check
 
   fuzz-smoke:
@@ -155,3 +161,16 @@ jobs:
           cache: true
       - name: fuzz smoke (10s per Fuzz target in ./protocol and the module root)
         run: make fuzz-smoke
+      # go test -fuzz writes a failing input to testdata/fuzz/<Target>/ on
+      # the runner and prints only its path; keep the bytes so the finding
+      # can be reproduced and committed as a seed.
+      - name: keep failing fuzz inputs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-failures
+          path: |
+            testdata/fuzz/
+            protocol/testdata/fuzz/
+          if-no-files-found: ignore
+          retention-days: 30
