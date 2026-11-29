@@ -145,7 +145,6 @@ jobs:
           python-version: "3.14.2"
       - name: golden frames against the pinned pymodbus
         run: make cross-check
-        run: make cross-check
 
   fuzz-smoke:
     name: fuzz-smoke
