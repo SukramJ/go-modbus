@@ -36,3 +36,6 @@ go.work.sum
 # .idea/
 # .vscode/
 /.idea
+
+# make cross-check: virtual environment with the pinned pymodbus
+/.venv-cross-check/

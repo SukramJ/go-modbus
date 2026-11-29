@@ -1,0 +1,6 @@
+# The external reference the golden frames are checked against
+# (cross_check.py). pymodbus has no runtime dependencies; the hash pins the
+# exact wheel. Install with `pip install --require-hashes -r` — `make
+# cross-check` does that in a virtual environment of its own (.venv-cross-check).
+pymodbus==3.13.1 \
+    --hash=sha256:820167a9c6a13d698d7ff49e8420f8fbbdd8fec3f75aacd46a35f4ab9a000144

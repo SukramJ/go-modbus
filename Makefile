@@ -137,6 +137,15 @@ cover-check: ## per-package coverage gate (COVER_MIN percent, default 90); NOT p
 	done; \
 	exit $$status
 
+PYTHON     ?= python3
+CROSS_VENV ?= .venv-cross-check
+
+.PHONY: cross-check
+cross-check: ## check the golden frames byte for byte against pymodbus (pinned in protocol/testdata/requirements.txt)
+	$(PYTHON) -m venv $(CROSS_VENV)
+	$(CROSS_VENV)/bin/pip install --quiet --disable-pip-version-check --require-hashes -r protocol/testdata/requirements.txt
+	$(CROSS_VENV)/bin/python -I protocol/testdata/cross_check.py
+
 .PHONY: clean
 clean: ## remove coverage artefacts
 	rm -f coverage.out coverage.* *.coverprofile profile.cov
