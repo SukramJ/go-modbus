@@ -139,10 +139,11 @@ jobs:
         with:
           persist-credentials: false
       # A fixed interpreter for pymodbus instead of whatever python3 the
-      # runner image carries (the version the cross-check was last run with).
+      # runner image carries (the minor the cross-check was last run with; patch
+      # releases come and go from the runner images).
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.14.2"
+          python-version: "3.14"
       - name: golden frames against the pinned pymodbus
         run: make cross-check
 
