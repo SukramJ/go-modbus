@@ -65,6 +65,10 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `context.DeadlineExceeded` as soon as its context ends, instead of once
   the transaction ahead of it is done. `Connect` on a connected client
   returns at once, also while a transaction is on the wire.
+- A call whose context deadline has already passed returns an error
+  matching `context.DeadlineExceeded` before anything is sent, and the
+  connection stays up; it no longer fails the write and drops a healthy
+  connection.
 
 ## [0.2.0] - 2026-11-26
 

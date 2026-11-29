@@ -60,6 +60,11 @@ type scriptedConn struct {
 	// a SetDeadline with a future deadline (a socket the OS gave up on).
 	failWrite       error
 	failSetDeadline error
+	// honourDeadline, when set, lets a future deadline expire on its own
+	// like a real socket's (a timer); otherwise only a forced deadline
+	// expires the connection.
+	honourDeadline bool
+	timer          *time.Timer
 }
 
 func newScriptedConn() *scriptedConn {
@@ -211,6 +216,21 @@ func (s *scriptedConn) SetDeadline(t time.Time) error {
 		if s.expired {
 			s.expired = false
 			s.expiredCh = make(chan struct{})
+		}
+		if s.timer != nil {
+			s.timer.Stop()
+			s.timer = nil
+		}
+		if s.honourDeadline && !t.IsZero() {
+			ch := s.expiredCh
+			s.timer = time.AfterFunc(time.Until(t), func() {
+				s.mu.Lock()
+				defer s.mu.Unlock()
+				if s.expiredCh == ch && !s.expired {
+					s.expired = true
+					close(ch)
+				}
+			})
 		}
 		return nil
 	}

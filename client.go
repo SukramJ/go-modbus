@@ -371,6 +371,12 @@ func (c *Client) do(ctx context.Context, pdu []byte) ([]byte, error) {
 	}
 
 	deadline, ctxBound := c.effectiveDeadline(ctx)
+	if ctxBound && !deadline.After(time.Now()) {
+		// The context's deadline has passed though its timer has not marked
+		// it done yet: the call cannot run, and nothing has touched the
+		// wire, so the connection stays up.
+		return nil, fmt.Errorf("modbus: %w", context.DeadlineExceeded)
+	}
 	if err := conn.SetDeadline(deadline); err != nil {
 		return nil, c.failLocked(ctx, ctxBound, "set deadline", err)
 	}

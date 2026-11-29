@@ -380,3 +380,52 @@ func TestConnectDoesNotWaitForTransaction(t *testing.T) {
 	_ = c.Close()
 	<-done
 }
+
+// deadlineOnly reports deadline d but is never done: it models the window
+// between a context's deadline and its own timer marking it done.
+type deadlineOnly struct {
+	context.Context //nolint:containedctx // test stand-in for a context
+	d               time.Time
+}
+
+func (c deadlineOnly) Deadline() (time.Time, bool) { return c.d, true }
+
+// A context whose deadline has passed while it is not done yet must not
+// reach the socket: the call wrote nothing, so the connection stays up.
+func TestPastContextDeadlineDoesNotPoison(t *testing.T) {
+	conn := newScriptedConn()
+	c := newScriptedClient(t, conn)
+	ctx := deadlineOnly{context.Background(), time.Now().Add(-time.Millisecond)}
+	_, err := c.ReadHoldingRegisters(ctx, 11000, 1)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("past deadline: want context.DeadlineExceeded, got %v", err)
+	}
+	if !c.IsConnected() || conn.isClosed() {
+		t.Fatalf("a call that wrote nothing poisoned the connection: %v", err)
+	}
+	if got := conn.servedBytes(); got != 0 {
+		t.Fatalf("past deadline reached the wire: %d bytes served", got)
+	}
+	requireConnectionInSync(t, c)
+}
+
+// When the context's deadline, not Config.Timeout, is the socket deadline,
+// a socket that expires before the context's own timer fires is still the
+// caller's deadline (failLocked's ctxBound case). deadlineOnly is never
+// done, so only that case can name the class.
+func TestSocketDeadlineFromContextReportsDeadlineExceeded(t *testing.T) {
+	conn := newScriptedConn()
+	conn.honourDeadline = true
+	conn.setDelay(lifecycleDeviceDelay)
+	c := newScriptedClient(t, conn)
+	ctx := deadlineOnly{context.Background(), time.Now().Add(50 * time.Millisecond)}
+	start := time.Now()
+	_, err := c.ReadHoldingRegisters(ctx, 11000, 1)
+	if d := time.Since(start); d > lifecycleBound {
+		t.Fatalf("socket deadline not honoured: %s", d)
+	}
+	if !errors.Is(err, context.DeadlineExceeded) || !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("socket deadline set by the context: want context.DeadlineExceeded and the i/o cause, got %v", err)
+	}
+	requireNextCallNotConnected(t, c)
+}
