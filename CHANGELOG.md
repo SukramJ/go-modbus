@@ -89,6 +89,10 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   handler that panics fails the test through `tb.Errorf` and has its
   connection dropped instead of aborting the test binary; an accept loop
   that ends for another reason than `Close` is logged.
+- `*protocol.ExceptionError` messages name codes 04 and 06 as in Modbus
+  Application Protocol v1.1b3: "server device failure" and "server device
+  busy" (were "slave …"). The identifiers are unchanged; match the code,
+  not the text.
 
 ## [0.2.0] - 2026-11-26
 
