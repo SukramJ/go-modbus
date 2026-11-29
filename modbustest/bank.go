@@ -125,6 +125,11 @@ func (b *Bank) read(address, count uint16) ([]byte, *protocol.ExceptionError) {
 	if count == 0 || (b.maxRead > 0 && int(count) > b.maxRead) {
 		return nil, Exception(protocol.ExceptionIllegalDataValue)
 	}
+	// Spec §6.3: a range past register 65535 is an illegal address; it
+	// must not wrap around to register 0.
+	if int(address)+int(count) > 0x10000 {
+		return nil, Exception(protocol.ExceptionIllegalDataAddress)
+	}
 	values := make([]uint16, count)
 	for i := range values {
 		v, ok := b.regs[address+uint16(i)] //nolint:gosec // i < count <= 125

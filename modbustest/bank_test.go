@@ -90,3 +90,17 @@ func TestBankRefusals(t *testing.T) {
 		t.Fatalf("refused write was recorded: %v", bank.Writes())
 	}
 }
+
+// AP §6.3: a range that runs past register 65535 is ILLEGAL DATA ADDRESS;
+// it must not wrap around to register 0.
+func TestBankReadDoesNotWrap(t *testing.T) {
+	t.Parallel()
+	bank := modbustest.NewBank().Set(0xFFFF, 0xAAAA).Set(0, 0xBBBB)
+	pdu, exc := bank.Handle([]byte{protocol.FCReadHoldingRegisters, 0xFF, 0xFF, 0x00, 0x02})
+	if pdu != nil || exc == nil || exc.ExceptionCode != protocol.ExceptionIllegalDataAddress {
+		t.Fatalf("read 65535+2 = % x / %v, want ILLEGAL DATA ADDRESS", pdu, exc)
+	}
+	if pdu, exc := bank.Handle([]byte{protocol.FCReadHoldingRegisters, 0xFF, 0xFF, 0x00, 0x01}); exc != nil || len(pdu) != 4 {
+		t.Fatalf("read 65535+1 = % x / %v", pdu, exc)
+	}
+}

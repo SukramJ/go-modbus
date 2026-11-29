@@ -47,6 +47,13 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   returns an error wrapping `ErrNotConnected`; a socket that arrives after
   `Close` is discarded. When two `Connect` calls race, the first socket
   installed wins.
+- `modbustest.Server.Close` closes every accepted connection and cuts a
+  `WithDelay` hold short, as `httptest.Server.Close` does; it no longer
+  hangs while a client is still connected. A handler returning a PDU the
+  codec cannot frame now fails the test through `tb.Errorf` instead of a
+  silent EOF.
+- `modbustest.Bank` answers a read that runs past register 65535 with
+  ILLEGAL DATA ADDRESS instead of wrapping to register 0.
 - **Behaviour change:** `Connect` validates the `Config` and returns an
   error wrapping the new `ErrInvalidConfig` for an empty host, a port
   outside 1..65535 or a negative `Timeout`, without dialling.
