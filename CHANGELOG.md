@@ -16,7 +16,8 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `modbustest.Server.WithUnitID(id)`: the mock answers like a gateway in
   front of one device — another unit gets exception 0x0B, a unit-0
   (broadcast) request is executed but not answered. Without it every
-  unit id is answered, as before.
+  unit id is answered, as before. `WithUnitID(0)` fails the test: a
+  server for the broadcast address would answer nothing.
 
 ### Changed
 
@@ -59,6 +60,8 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   silent EOF.
 - `modbustest.Bank` answers a read that runs past register 65535 with
   ILLEGAL DATA ADDRESS instead of wrapping to register 0.
+- `modbustest.Bank.SetUint32(0xFFFF, …)` panics instead of writing its
+  low word to register 0.
 - **Behaviour change:** `Connect` validates the `Config` and returns an
   error wrapping the new `ErrInvalidConfig` for an empty host, a port
   outside 1..65535 or a negative `Timeout`, without dialling.

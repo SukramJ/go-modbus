@@ -52,7 +52,12 @@ func (b *Bank) Set(address, value uint16) *Bank {
 
 // SetUint32 stores v big-endian across address (high word) and
 // address+1 (low word) — the layout of a UINT32 holding register.
+// It panics for address 0xFFFF, which has no register after it: a
+// programming error in the test, not something to wrap to register 0.
 func (b *Bank) SetUint32(address uint16, v uint32) *Bank {
+	if address == 0xFFFF {
+		panic("modbustest: SetUint32(0xFFFF): no register 0x10000 for the low word")
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.regs[address] = uint16(v >> 16)
