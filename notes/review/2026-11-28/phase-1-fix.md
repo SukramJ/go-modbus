@@ -30,6 +30,7 @@ request merges.
 | `c9d582d` | ci(dependabot): review requests through CODEOWNERS, note the push gap |
 | `7554329` | docs: drop text copied from sibling repositories |
 | `849e36e` | docs(review): publish MB-P0-sup-20 with the text matching the merged workflow |
+| `cd57cc4` | ci: keep failing fuzz inputs, fixed Python for the cross-check |
 
 ## Red runs
 
@@ -83,7 +84,7 @@ fix (output in the session scratchpad, `red-*.txt`):
 | MB-P1-wire-01 (note) | fixed `824b1a2`: messages "server device failure" / "server device busy" (AP v1.1b3 §7); identifiers unchanged and documented; `CHANGELOG.md` | `TestExceptionErrorMessages` |
 | MB-P1-test-50 (medium) | fixed `0557605`: body of `848ec48` restored with the doc-01 module docstring once (139 lines, frames byte-identical) | `make cross-check` (and so the CI job) runs the generator in place, then `git diff --exit-code` and `git status --porcelain` on `protocol/testdata/*.bin` |
 | MB-P1-sup-50 (low) | fixed `0f09448`: the target list is its own command (`-e` stops on a build failure), an empty list fails, the count per package is printed; `cover-check` fails on an empty package list | the recipes themselves (red runs above) |
-| MB-P1-sup-51 (low) | **stopped**: the fix adds `actions/upload-artifact`, a new action (dependency) outside the actions in use (decision 19's allow-list); for the coordinator | — |
+| MB-P1-sup-51 (low) | fixed `cd57cc4` (after the coordinator's go-ahead: GitHub-owned, covered by decision 19, already used in go-ha-catalog): on a failure the `fuzz-smoke` job uploads `testdata/fuzz/` and `protocol/testdata/fuzz/` (`actions/upload-artifact` `cf430e0…` # v7.0.2, 30 days); permissions stay `contents: read` | — (runs only on GitHub) |
 | MB-P1-test-51 (low) | fixed `a8909d4`: `deadlineOnly` context (deadline, never done) and `scriptedConn.honourDeadline` reach failLocked's `ctxBound` case deterministically | `TestSocketDeadlineFromContextReportsDeadlineExceeded` (mutant 5/5) |
 | MB-P1-api-50 (low) | fixed `78c20d4`: `Bank` answers a quantity above 125 with ILLEGAL DATA VALUE without a `MaxRead` cap; field and method docs; `CHANGELOG.md` | `TestBankReadQuantityProtocolLimit` |
 | MB-P1-api-51 (low) | fixed `6aa9d1d`: `Server.WithUnitID(id)` — another unit gets exception 0x0B, unit 0 is executed and not answered; default unchanged; `CHANGELOG.md` (Added), README | `TestServerWithUnitID` |
@@ -98,7 +99,7 @@ fix (output in the session scratchpad, `red-*.txt`):
 | MB-P1-doc-53 (note) | fixed `7554329`, `9eaafbc`, `7ecad98`: `AI_POLICY.md` (no templates, no e2e job), `.gitignore` (e2e entries), "the local gate" in README, CLAUDE.md and the Makefile help, `codeql.yml` (no `build` job) | — |
 | MB-P1-sup-52 (note) | fixed `7ecad98`: concurrency groups per event, `cancel-in-progress` only for pull requests; `timeout-minutes` on every job (15, CodeQL 30; release and auto-merge 15) | — |
 | MB-P1-sup-53 (note) | fixed `7ecad98`: `go-version-file: go.mod` in every `setup-go` step | — |
-| MB-P1-sup-54 (note) | half fixed `7ecad98`: `# v3.0.4` (annotated tag dereferenced to the pinned SHA). The `actions/setup-python` half is **stopped**: a new action, as sup-51 | — |
+| MB-P1-sup-54 (note) | fixed `7ecad98`: `# v3.0.4` (annotated tag dereferenced to the pinned SHA); `cd57cc4`: the `cross-check` job runs on Python 3.14.2 from `actions/setup-python` `6d4fd22…` # v7.1.0 (same go-ahead as sup-51) | — |
 | MB-P1-sup-55 (note) | fixed `c9d582d`: `.github/CODEOWNERS` (`* @SukramJ`), `reviewers` dropped; the push gap accepted and stated in the workflow comment | — |
 | MB-P1-sup-56 (note) | fixed `7ecad98`: the release fails unless the tagged commit is an ancestor of `origin/main` | — |
 
@@ -117,12 +118,10 @@ v0.12.0; every Go run `GOMAXPROCS=2`, `-p 2`.
 | `go test -race -count=10 -timeout=600s ./...` | 0 | 3 packages ok (root 14.0 s for ten runs) |
 | `CGO_ENABLED=0 GOARCH=386 go test -count=1 ./...` | 0 | 3 packages ok |
 | `make fuzz-smoke` (`GOFLAGS=-parallel=2`) | 0 | `./protocol` 4 targets, root 2 targets, 10 s each |
-| `make cross-check` | 0 | generator in place without drift; 21/21 golden frames match pymodbus 3.13.1 |
+| `make cross-check` | 0 | generator in place without drift; 21/21 golden frames match pymodbus 3.13.1 (rerun after `cd57cc4`) |
 
 ## Not done here
 
-- MB-P1-sup-51 and the setup-python half of MB-P1-sup-54: stopped (new
-  actions); the coordinator decides.
 - The workflow changes run only on GitHub; they were YAML-parsed, not
   exercised.
 - No push, no version bump, no tag.
