@@ -1,9 +1,10 @@
 name: "Release: Create from Tag"
 # yamllint disable-line rule:truthy
+# Release tags only (vX.Y.Z); any other tag publishes nothing.
 on:
   push:
     tags:
-      - '**'
+      - 'v*'
 
 permissions:
   contents: write
@@ -25,6 +26,9 @@ jobs:
         with:
           # Fetch full history so git-describe can resolve the tag.
           fetch-depth: 0
+          # The release step gets the token through env; nothing after
+          # the checkout needs it in .git/config.
+          persist-credentials: false
 
       - name: Determine version from tag
         run: |

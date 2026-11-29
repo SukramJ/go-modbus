@@ -30,21 +30,23 @@ help: ## show this help
 # rewraps untouched code. On @latest that turns CI red on a diff that did
 # not cause it, and leaves a developer's clean local run meaningless.
 #
-# govulncheck is pinned for the same reason even though CI does not run it
-# yet: `make vuln` is a gate developers feel. Pinning the binary does not
-# freeze the answer it gives — the vulnerability database is resolved at run
-# time, so a new advisory still turns the gate red without a commit here.
+# govulncheck is pinned for the same reason; CI runs it (job vuln). Pinning
+# the binary does not freeze the answer it gives — the vulnerability
+# database is resolved at run time, so a new advisory still turns the gate
+# red without a commit here.
 #
-# goimports stays on @latest deliberately: it has no gate of its own,
-# gofumpt is the formatting authority.
+# goimports has no gate of its own (gofumpt is the formatting authority),
+# but it is installed on developer machines, so it is pinned like the rest
+# rather than fetched at whatever @latest is on the day.
 GOFUMPT_VERSION       ?= v0.12.0
 GOLANGCI_LINT_VERSION ?= v2.14.0
 GOVULNCHECK_VERSION   ?= v1.8.0
+GOIMPORTS_VERSION     ?= v0.39.0
 
 .PHONY: setup
 setup: hooks ## install developer tooling (gofumpt, goimports, golangci-lint, govulncheck) + git hooks
 	$(GO) install mvdan.cc/gofumpt@$(GOFUMPT_VERSION)
-	$(GO) install golang.org/x/tools/cmd/goimports@latest
+	$(GO) install golang.org/x/tools/cmd/goimports@$(GOIMPORTS_VERSION)
 	$(GO) install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 	$(GO) install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
 
@@ -53,9 +55,12 @@ hooks: ## point git at the tracked hooks in .githooks/ (blocks direct commits on
 	@git config core.hooksPath .githooks
 	@echo "git core.hooksPath -> .githooks (direct commits on main/master are now blocked)"
 
+# One test timeout for every gate; ci.yml's test job passes the same value.
+TEST_TIMEOUT ?= 120s
+
 .PHONY: test
 test: ## run the full test suite with race detector
-	CGO_ENABLED=1 $(GO) test -race -count=1 -timeout=60s ./...
+	CGO_ENABLED=1 $(GO) test -race -count=1 -timeout=$(TEST_TIMEOUT) ./...
 
 .PHONY: test-cover
 test-cover: ## run tests + coverage report
@@ -119,12 +124,12 @@ fuzz: ## run every Fuzz target in FUZZ_PKGS for FUZZTIME (default 5m)
 	done
 
 .PHONY: cover-check
-cover-check: ## per-package coverage gate (COVER_MIN percent, default 90); NOT part of `check`
+cover-check: ## per-package coverage gate (COVER_MIN percent, default 90); NOT part of `check`, CI job cover
 	@status=0; \
 	for pkg in $$($(GO) list ./... | cat); do \
 	  profile=$$(mktemp); \
 	  log=$$(mktemp); \
-	  if ! CGO_ENABLED=1 $(GO) test -race -covermode=atomic -coverprofile="$$profile" "$$pkg" >"$$log" 2>&1; then \
+	  if ! CGO_ENABLED=1 $(GO) test -race -timeout=$(TEST_TIMEOUT) -covermode=atomic -coverprofile="$$profile" "$$pkg" >"$$log" 2>&1; then \
 	    echo "FAIL $$pkg (test failure)"; cat "$$log"; status=1; rm -f "$$profile" "$$log"; continue; \
 	  fi; \
 	  total=$$($(GO) tool cover -func="$$profile" | awk '/^total:/ {gsub("%","",$$3); print $$3}'); \
