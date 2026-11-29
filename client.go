@@ -183,8 +183,9 @@ func (c *Client) Connect(ctx context.Context) error {
 		return fmt.Errorf("modbus: dial %s: %w", c.addr, err)
 	}
 	defer c.unlockSlot()
-	// Re-checked holding the slot: Close cancels the epoch before it retires the
-	// installed socket, so either it sees this one or this sees its cancel.
+	// Re-checked holding the slot: Close cancels the epoch before it
+	// retires the installed socket, so either it sees this one or this sees
+	// its cancel.
 	if epoch.Err() != nil {
 		_ = conn.Close()
 		return fmt.Errorf("modbus: dial %s: closed during connect: %w", c.addr, ErrNotConnected)

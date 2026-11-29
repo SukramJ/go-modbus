@@ -465,3 +465,67 @@ func TestConnectTimeoutClassedByDeadlineOwner(t *testing.T) {
 		t.Errorf("refused dial: want the dial error wrapped, got %v", err)
 	}
 }
+
+// A Close that lands after the dial returned but before Connect installed
+// the socket (Connect waiting for the slot) discards the socket too.
+func TestCloseBetweenDialAndInstallDiscardsSocket(t *testing.T) {
+	c := New(Config{Host: "127.0.0.1", Port: 1, UnitID: testUnitID})
+	conn := newScriptedConn()
+	dialled := make(chan struct{})
+	c.dial = func(context.Context, string, string) (net.Conn, error) {
+		close(dialled)
+		return conn, nil
+	}
+	c.lockSlot() // Connect must wait for the slot to install
+	done := make(chan error, 1)
+	go func() { done <- c.Connect(context.Background()) }()
+	<-dialled
+	// Let Connect pass its first epoch check and wait for the slot; if it
+	// has not yet, that check catches the Close instead, with the same
+	// outcome.
+	time.Sleep(20 * time.Millisecond)
+	closed := make(chan error, 1)
+	go func() { closed <- c.Close() }()
+	waitEpochCancelled(t, c)
+	c.unlockSlot()
+	if err := result(t, done); !errors.Is(err, ErrNotConnected) {
+		t.Fatalf("Connect overtaken by Close: want ErrNotConnected, got %v", err)
+	}
+	if err := result(t, closed); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if c.IsConnected() || !conn.isClosed() {
+		t.Fatalf("socket installed across Close: connected=%v closed=%v", c.IsConnected(), conn.isClosed())
+	}
+}
+
+// waitEpochCancelled waits until Close has replaced the client's epoch.
+func waitEpochCancelled(t *testing.T, c *Client) {
+	t.Helper()
+	c.epochMu.Lock()
+	old := c.epoch
+	c.epochMu.Unlock()
+	select {
+	case <-old.Done():
+	case <-time.After(lifecycleBound):
+		t.Fatal("Close did not cancel the epoch")
+	}
+}
+
+// A Connect whose context ends while it waits for the slot to install the
+// socket gives up with its context's error and closes the socket.
+func TestConnectContextEndsWhileWaitingForSlot(t *testing.T) {
+	c := New(Config{Host: "127.0.0.1", Port: 1, UnitID: testUnitID})
+	conn := newScriptedConn()
+	c.dial = func(context.Context, string, string) (net.Conn, error) { return conn, nil }
+	c.lockSlot()
+	defer c.unlockSlot()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if err := c.Connect(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("want context.DeadlineExceeded, got %v", err)
+	}
+	if c.IsConnected() || !conn.isClosed() {
+		t.Fatalf("socket kept: connected=%v closed=%v", c.IsConnected(), conn.isClosed())
+	}
+}
