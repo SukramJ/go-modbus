@@ -49,8 +49,9 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `Connect` dials without holding the transaction lock. `Close` no longer
   waits for a running dial: it cuts the dial short and that `Connect`
   returns an error wrapping `ErrNotConnected`; a socket that arrives after
-  `Close` is discarded. When two `Connect` calls race, the first socket
-  installed wins.
+  `Close` is discarded, also when `Close` runs while `Connect` installs
+  it, so no socket stays open after `Close` returned. When two `Connect`
+  calls race, the first socket installed wins.
 - `modbustest.Server.Close` closes every accepted connection and cuts a
   `WithDelay` hold short, as `httptest.Server.Close` does; it no longer
   hangs while a client is still connected. A handler returning a PDU the
