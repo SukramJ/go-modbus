@@ -109,3 +109,11 @@ HEAD `0cd54c7`, go1.27.4 linux/amd64, golangci-lint 2.14.0, gofumpt v0.12.0.
 - go-mtec2mqtt's `MODBUS_SLAVE` default (api-20) and the consumers'
   adoption of the new error classes (err-01): consumer wave.
 - No version bump, no tag (decision 3).
+# Phase 0 — fix dispositions, held rows (go-modbus)
+
+Held until the phase-0 pull request merges; then this row joins the table
+in `notes/review/2026-11-28/phase-0-fix.md`.
+
+| ID | Disposition | Test or guard |
+| --- | --- | --- |
+| MB-P0-sup-20 | fixed `0cd54c7` ("ci: tighten Dependabot auto-merge gate"): the job runs only when `github.event.pull_request.user.login == 'dependabot[bot]'` (no longer `github.actor`); job-scoped `contents`/`pull-requests: write`, workflow `permissions: {}`; fetch-metadata pin carries `# v3.1.0`; merge queued only for `package-ecosystem == 'go_modules'` and update type semver-patch or semver-minor, never github-actions, major, or null/unknown (decision 9). The settings half (required checks pinned to app 15368, `enforce_admins`) is in `held/phase-0-settings.md`, not run (decision 10) | the workflow file itself; YAML parsed, the `if:` expressions read back. Not exercised: it only runs under `pull_request_target` on GitHub. `package-ecosystem` comes from the Dependabot branch name (`src/dependabot/update_metadata.ts:109` at the pinned SHA), so a gomod update reads `go_modules`. This repository has no `require`, so today no pull request is ever queued |
