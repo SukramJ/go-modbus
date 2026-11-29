@@ -64,7 +64,7 @@ test: ## run the full test suite with race detector
 
 .PHONY: test-cover
 test-cover: ## run tests + coverage report
-	CGO_ENABLED=1 $(GO) test -race -count=1 -covermode=atomic -coverprofile=coverage.out ./...
+	CGO_ENABLED=1 $(GO) test -race -count=1 -timeout=$(TEST_TIMEOUT) -covermode=atomic -coverprofile=coverage.out ./...
 	$(GO) tool cover -func=coverage.out | tail -20
 
 .PHONY: vet
@@ -105,28 +105,37 @@ COVER_MIN ?= 90
 # ./protocol and the client against a hostile device in the module root.
 FUZZ_PKGS ?= ./protocol .
 
-.PHONY: fuzz-smoke
-fuzz-smoke: ## run every Fuzz target in FUZZ_PKGS for 10s each (CI smoke gate)
+# run-fuzz runs every Fuzz target of each package in FUZZ_PKGS for $(1).
+# The target list is collected as its own command, so a package that does
+# not build stops the recipe (-e), and a package without targets fails
+# it: the gate is never green with nothing fuzzed.
+define run-fuzz
 	@for pkg in $(FUZZ_PKGS); do \
-	  for fn in $$($(GO) test $$pkg -list '^Fuzz' | grep '^Fuzz'); do \
-	    echo "== fuzz-smoke: $$pkg $$fn (10s) =="; \
-	    $(GO) test $$pkg -run '^$$' -fuzz "^$$fn$$" -fuzztime=10s; \
+	  list=$$($(GO) test "$$pkg" -list '^Fuzz'); \
+	  fns=$$(grep '^Fuzz' <<<"$$list" || true); \
+	  if [ -z "$$fns" ]; then echo "no Fuzz targets in $$pkg"; exit 1; fi; \
+	  echo "== $$pkg: $$(wc -l <<<"$$fns") Fuzz targets, $(1) each =="; \
+	  for fn in $$fns; do \
+	    echo "== fuzz: $$pkg $$fn ($(1)) =="; \
+	    $(GO) test "$$pkg" -run '^$$' -fuzz "^$$fn$$" -fuzztime=$(1); \
 	  done; \
 	done
+endef
+
+.PHONY: fuzz-smoke
+fuzz-smoke: ## run every Fuzz target in FUZZ_PKGS for 10s each (CI smoke gate)
+	$(call run-fuzz,10s)
 
 .PHONY: fuzz
 fuzz: ## run every Fuzz target in FUZZ_PKGS for FUZZTIME (default 5m)
-	@for pkg in $(FUZZ_PKGS); do \
-	  for fn in $$($(GO) test $$pkg -list '^Fuzz' | grep '^Fuzz'); do \
-	    echo "== fuzz: $$pkg $$fn (fuzztime=$(FUZZTIME)) =="; \
-	    $(GO) test $$pkg -run '^$$' -fuzz "^$$fn$$" -fuzztime=$(FUZZTIME); \
-	  done; \
-	done
+	$(call run-fuzz,$(FUZZTIME))
 
 .PHONY: cover-check
 cover-check: ## per-package coverage gate (COVER_MIN percent, default 90); NOT part of `check`, CI job cover
-	@status=0; \
-	for pkg in $$($(GO) list ./... | cat); do \
+	@pkgs=$$($(GO) list ./...); \
+	if [ -z "$$pkgs" ]; then echo "no packages"; exit 1; fi; \
+	status=0; \
+	for pkg in $$pkgs; do \
 	  profile=$$(mktemp); \
 	  log=$$(mktemp); \
 	  if ! CGO_ENABLED=1 $(GO) test -race -timeout=$(TEST_TIMEOUT) -covermode=atomic -coverprofile="$$profile" "$$pkg" >"$$log" 2>&1; then \
