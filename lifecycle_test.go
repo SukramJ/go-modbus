@@ -485,9 +485,12 @@ func TestCloseBetweenDialAndInstallDiscardsSocket(t *testing.T) {
 	// has not yet, that check catches the Close instead, with the same
 	// outcome.
 	time.Sleep(20 * time.Millisecond)
+	// Taken before Close starts: read afterwards it may already be the
+	// fresh epoch Close installs, which nothing ever cancels.
+	old := currentEpoch(c)
 	closed := make(chan error, 1)
 	go func() { closed <- c.Close() }()
-	waitEpochCancelled(t, c)
+	waitEpochCancelled(old, t)
 	c.unlockSlot()
 	if err := result(t, done); !errors.Is(err, ErrNotConnected) {
 		t.Fatalf("Connect overtaken by Close: want ErrNotConnected, got %v", err)
@@ -500,12 +503,17 @@ func TestCloseBetweenDialAndInstallDiscardsSocket(t *testing.T) {
 	}
 }
 
-// waitEpochCancelled waits until Close has replaced the client's epoch.
-func waitEpochCancelled(t *testing.T, c *Client) {
-	t.Helper()
+// currentEpoch is the client's epoch at the time of the call.
+func currentEpoch(c *Client) context.Context {
 	c.epochMu.Lock()
-	old := c.epoch
-	c.epochMu.Unlock()
+	defer c.epochMu.Unlock()
+	return c.epoch
+}
+
+// waitEpochCancelled waits until Close has cancelled the epoch old, taken
+// with currentEpoch before Close started.
+func waitEpochCancelled(old context.Context, t *testing.T) { //nolint:thelper // revive wants the context first
+	t.Helper()
 	select {
 	case <-old.Done():
 	case <-time.After(lifecycleBound):
