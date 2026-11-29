@@ -434,7 +434,7 @@ func TestIsConnectedDoesNotBlockOnInflightTransaction(t *testing.T) {
 	if !connected {
 		t.Fatal("IsConnected must report the live socket during a transaction")
 	}
-	// /api/health and every SSE event call this — it must not queue
+	// Health checks call this on every tick — it must not queue
 	// behind a transaction that may run for Config.Timeout.
 	if elapsed > 50*time.Millisecond {
 		t.Fatalf("IsConnected blocked %s on the transaction lock", elapsed)

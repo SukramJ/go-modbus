@@ -55,7 +55,21 @@ type Config struct {
 	// Port is the Modbus-TCP port, usually 502.
 	Port int
 	// UnitID is the Modbus unit id the device answers to (e.g. 247 for an
-	// M-TEC inverter, 255 for a KEBA KeContact P40).
+	// M-TEC inverter, 255 for a KEBA KeContact P40). It goes on the wire
+	// as given; there is no default.
+	//
+	// Leave it at 0 only on purpose: behind a Modbus-TCP-to-serial gateway
+	// unit 0 is the broadcast address (Modbus Messaging on TCP/IP §4.4.1.2),
+	// so an FC06 reaches every device on the bus, none answers, and the
+	// call times out. A device spoken to directly over TCP is usually
+	// addressed as 255 (0xFF, "non-significant") or its own id.
+	//
+	// The response must carry the same unit id (§3.1.3); any other value
+	// is [ErrUnitMismatch] and poisons the connection. §4.4.1.3 lets a
+	// device reached directly ignore the unit id; this client does not
+	// accept a response that fails to echo it, so such a device is not
+	// supported. Behind a gateway the check is what keeps one device's
+	// answer from being taken for another's.
 	UnitID byte
 	// Timeout caps the I/O wait for one full request/response round-trip.
 	// Zero falls back to [defaultTimeout].
@@ -272,7 +286,14 @@ func (c *Client) ReadHoldingRegisters(ctx context.Context, address, count uint16
 }
 
 // WriteSingleRegister issues FC06. On success the device echoes the
-// request; we verify the echo and surface a mismatch as an error.
+// request; we verify the echo and surface a mismatch as an error
+// ([ErrEchoMismatch]).
+//
+// A call that fails after the request was written — a timeout, a
+// cancelled context, Close, a dropped connection — does not say whether
+// the device applied the write: it may have. FC06 sets a register to an
+// absolute value, so repeating it is safe; read the register back when
+// the outcome matters.
 func (c *Client) WriteSingleRegister(ctx context.Context, address, value uint16) error {
 	req := protocol.EncodeWriteSingleRegister(address, value)
 	respPDU, err := c.do(ctx, req)

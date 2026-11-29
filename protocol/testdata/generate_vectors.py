@@ -3,6 +3,33 @@
 # Copyright (C) 2026 SukramJ
 """
 Generate canonical Modbus-TCP (MBAP) wire-byte fixtures for the Go codec
+tests. Output is one binary file per vector in this directory.
+
+The frames are packed by hand with `struct`, straight from the Modbus
+Application Protocol v1.1b3 and the Modbus Messaging on TCP/IP guide; this
+script imports nothing outside the standard library. They are anchored
+externally by cross_check.py, which builds the same frames with pymodbus'
+encoder (version pinned in requirements.txt) and requires them to be
+byte-identical. Run both with `make cross-check`.
+
+Regenerate only when the spec interpretation changes, not to track pymodbus
+releases; a regenerated set must leave the cross-check green.
+
+Naming convention (the kind — req, resp, exc — is padded with `_` to four
+characters and followed by `_`):
+  fc03_req__addr<addr>_count<n>_tid<tid>_uid<uid>.bin      FC03 request
+  fc03_resp_addr<addr>_count<n>_tid<tid>_uid<uid>.bin      FC03 response
+  fc03_exc__code<c>_<label>_tid<tid>_uid<uid>.bin          FC03 exception
+  fc06_req__addr<addr>_val<v>_tid<tid>_uid<uid>.bin        FC06 request
+  fc06_resp_addr<addr>_val<v>_tid<tid>_uid<uid>.bin        FC06 response
+  fc06_exc__code<c>_<label>_tid<tid>_uid<uid>.bin          FC06 exception
+
+<addr> and <n> are decimal (addr zero-padded to five digits), <v>, <tid>
+and <uid> hexadecimal (four, four and two digits); <label> names the
+exception code (illegal_function, illegal_addr, illegal_value,
+slave_failure). Each file holds the raw MBAP frame: header (7 bytes) + PDU.
+"""
+Generate canonical Modbus-TCP (MBAP) wire-byte fixtures for the Go codec
 tests. Output is one binary file per vector under this directory.
 
 We synthesise the bytes directly from pymodbus' encoders rather than
@@ -21,6 +48,33 @@ Naming convention:
 
 Each file holds the raw MBAP frame: header (7 bytes) + PDU.
 """
+Generate canonical Modbus-TCP (MBAP) wire-byte fixtures for the Go codec
+tests. Output is one binary file per vector in this directory.
+
+The frames are packed by hand with `struct`, straight from the Modbus
+Application Protocol v1.1b3 and the Modbus Messaging on TCP/IP guide; this
+script imports nothing outside the standard library. They are anchored
+externally by cross_check.py, which builds the same frames with pymodbus'
+encoder (version pinned in requirements.txt) and requires them to be
+byte-identical. Run both with `make cross-check`.
+
+Regenerate only when the spec interpretation changes, not to track pymodbus
+releases; a regenerated set must leave the cross-check green.
+
+Naming convention (the kind — req, resp, exc — is padded with `_` to four
+characters and followed by `_`):
+  fc03_req__addr<addr>_count<n>_tid<tid>_uid<uid>.bin      FC03 request
+  fc03_resp_addr<addr>_count<n>_tid<tid>_uid<uid>.bin      FC03 response
+  fc03_exc__code<c>_<label>_tid<tid>_uid<uid>.bin          FC03 exception
+  fc06_req__addr<addr>_val<v>_tid<tid>_uid<uid>.bin        FC06 request
+  fc06_resp_addr<addr>_val<v>_tid<tid>_uid<uid>.bin        FC06 response
+  fc06_exc__code<c>_<label>_tid<tid>_uid<uid>.bin          FC06 exception
+
+<addr> and <n> are decimal (addr zero-padded to five digits), <v>, <tid>
+and <uid> hexadecimal (four, four and two digits); <label> names the
+exception code (illegal_function, illegal_addr, illegal_value,
+slave_failure). Each file holds the raw MBAP frame: header (7 bytes) + PDU.
+"""
 
 from __future__ import annotations
 
@@ -31,33 +85,357 @@ OUT = Path(__file__).parent
 
 
 def mbap(tid: int, uid: int, pdu: bytes) -> bytes:
-    """Wrap a Modbus PDU in an MBAP header. Protocol-ID is always 0."""
+    """
+Generate canonical Modbus-TCP (MBAP) wire-byte fixtures for the Go codec
+tests. Output is one binary file per vector in this directory.
+
+The frames are packed by hand with `struct`, straight from the Modbus
+Application Protocol v1.1b3 and the Modbus Messaging on TCP/IP guide; this
+script imports nothing outside the standard library. They are anchored
+externally by cross_check.py, which builds the same frames with pymodbus'
+encoder (version pinned in requirements.txt) and requires them to be
+byte-identical. Run both with `make cross-check`.
+
+Regenerate only when the spec interpretation changes, not to track pymodbus
+releases; a regenerated set must leave the cross-check green.
+
+Naming convention (the kind — req, resp, exc — is padded with `_` to four
+characters and followed by `_`):
+  fc03_req__addr<addr>_count<n>_tid<tid>_uid<uid>.bin      FC03 request
+  fc03_resp_addr<addr>_count<n>_tid<tid>_uid<uid>.bin      FC03 response
+  fc03_exc__code<c>_<label>_tid<tid>_uid<uid>.bin          FC03 exception
+  fc06_req__addr<addr>_val<v>_tid<tid>_uid<uid>.bin        FC06 request
+  fc06_resp_addr<addr>_val<v>_tid<tid>_uid<uid>.bin        FC06 response
+  fc06_exc__code<c>_<label>_tid<tid>_uid<uid>.bin          FC06 exception
+
+<addr> and <n> are decimal (addr zero-padded to five digits), <v>, <tid>
+and <uid> hexadecimal (four, four and two digits); <label> names the
+exception code (illegal_function, illegal_addr, illegal_value,
+slave_failure). Each file holds the raw MBAP frame: header (7 bytes) + PDU.
+"""Wrap a Modbus PDU in an MBAP header. Protocol-ID is always 0."""
+Generate canonical Modbus-TCP (MBAP) wire-byte fixtures for the Go codec
+tests. Output is one binary file per vector in this directory.
+
+The frames are packed by hand with `struct`, straight from the Modbus
+Application Protocol v1.1b3 and the Modbus Messaging on TCP/IP guide; this
+script imports nothing outside the standard library. They are anchored
+externally by cross_check.py, which builds the same frames with pymodbus'
+encoder (version pinned in requirements.txt) and requires them to be
+byte-identical. Run both with `make cross-check`.
+
+Regenerate only when the spec interpretation changes, not to track pymodbus
+releases; a regenerated set must leave the cross-check green.
+
+Naming convention (the kind — req, resp, exc — is padded with `_` to four
+characters and followed by `_`):
+  fc03_req__addr<addr>_count<n>_tid<tid>_uid<uid>.bin      FC03 request
+  fc03_resp_addr<addr>_count<n>_tid<tid>_uid<uid>.bin      FC03 response
+  fc03_exc__code<c>_<label>_tid<tid>_uid<uid>.bin          FC03 exception
+  fc06_req__addr<addr>_val<v>_tid<tid>_uid<uid>.bin        FC06 request
+  fc06_resp_addr<addr>_val<v>_tid<tid>_uid<uid>.bin        FC06 response
+  fc06_exc__code<c>_<label>_tid<tid>_uid<uid>.bin          FC06 exception
+
+<addr> and <n> are decimal (addr zero-padded to five digits), <v>, <tid>
+and <uid> hexadecimal (four, four and two digits); <label> names the
+exception code (illegal_function, illegal_addr, illegal_value,
+slave_failure). Each file holds the raw MBAP frame: header (7 bytes) + PDU.
+"""
     return struct.pack(">HHHB", tid, 0, len(pdu) + 1, uid) + pdu
 
 
 def fc03_request(addr: int, count: int) -> bytes:
-    """FC03 Read-Holding-Registers request PDU."""
+    """
+Generate canonical Modbus-TCP (MBAP) wire-byte fixtures for the Go codec
+tests. Output is one binary file per vector in this directory.
+
+The frames are packed by hand with `struct`, straight from the Modbus
+Application Protocol v1.1b3 and the Modbus Messaging on TCP/IP guide; this
+script imports nothing outside the standard library. They are anchored
+externally by cross_check.py, which builds the same frames with pymodbus'
+encoder (version pinned in requirements.txt) and requires them to be
+byte-identical. Run both with `make cross-check`.
+
+Regenerate only when the spec interpretation changes, not to track pymodbus
+releases; a regenerated set must leave the cross-check green.
+
+Naming convention (the kind — req, resp, exc — is padded with `_` to four
+characters and followed by `_`):
+  fc03_req__addr<addr>_count<n>_tid<tid>_uid<uid>.bin      FC03 request
+  fc03_resp_addr<addr>_count<n>_tid<tid>_uid<uid>.bin      FC03 response
+  fc03_exc__code<c>_<label>_tid<tid>_uid<uid>.bin          FC03 exception
+  fc06_req__addr<addr>_val<v>_tid<tid>_uid<uid>.bin        FC06 request
+  fc06_resp_addr<addr>_val<v>_tid<tid>_uid<uid>.bin        FC06 response
+  fc06_exc__code<c>_<label>_tid<tid>_uid<uid>.bin          FC06 exception
+
+<addr> and <n> are decimal (addr zero-padded to five digits), <v>, <tid>
+and <uid> hexadecimal (four, four and two digits); <label> names the
+exception code (illegal_function, illegal_addr, illegal_value,
+slave_failure). Each file holds the raw MBAP frame: header (7 bytes) + PDU.
+"""FC03 Read-Holding-Registers request PDU."""
+Generate canonical Modbus-TCP (MBAP) wire-byte fixtures for the Go codec
+tests. Output is one binary file per vector in this directory.
+
+The frames are packed by hand with `struct`, straight from the Modbus
+Application Protocol v1.1b3 and the Modbus Messaging on TCP/IP guide; this
+script imports nothing outside the standard library. They are anchored
+externally by cross_check.py, which builds the same frames with pymodbus'
+encoder (version pinned in requirements.txt) and requires them to be
+byte-identical. Run both with `make cross-check`.
+
+Regenerate only when the spec interpretation changes, not to track pymodbus
+releases; a regenerated set must leave the cross-check green.
+
+Naming convention (the kind — req, resp, exc — is padded with `_` to four
+characters and followed by `_`):
+  fc03_req__addr<addr>_count<n>_tid<tid>_uid<uid>.bin      FC03 request
+  fc03_resp_addr<addr>_count<n>_tid<tid>_uid<uid>.bin      FC03 response
+  fc03_exc__code<c>_<label>_tid<tid>_uid<uid>.bin          FC03 exception
+  fc06_req__addr<addr>_val<v>_tid<tid>_uid<uid>.bin        FC06 request
+  fc06_resp_addr<addr>_val<v>_tid<tid>_uid<uid>.bin        FC06 response
+  fc06_exc__code<c>_<label>_tid<tid>_uid<uid>.bin          FC06 exception
+
+<addr> and <n> are decimal (addr zero-padded to five digits), <v>, <tid>
+and <uid> hexadecimal (four, four and two digits); <label> names the
+exception code (illegal_function, illegal_addr, illegal_value,
+slave_failure). Each file holds the raw MBAP frame: header (7 bytes) + PDU.
+"""
     return struct.pack(">BHH", 0x03, addr, count)
 
 
 def fc03_response(values: list[int]) -> bytes:
-    """FC03 normal response PDU: function, byte-count, registers."""
+    """
+Generate canonical Modbus-TCP (MBAP) wire-byte fixtures for the Go codec
+tests. Output is one binary file per vector in this directory.
+
+The frames are packed by hand with `struct`, straight from the Modbus
+Application Protocol v1.1b3 and the Modbus Messaging on TCP/IP guide; this
+script imports nothing outside the standard library. They are anchored
+externally by cross_check.py, which builds the same frames with pymodbus'
+encoder (version pinned in requirements.txt) and requires them to be
+byte-identical. Run both with `make cross-check`.
+
+Regenerate only when the spec interpretation changes, not to track pymodbus
+releases; a regenerated set must leave the cross-check green.
+
+Naming convention (the kind — req, resp, exc — is padded with `_` to four
+characters and followed by `_`):
+  fc03_req__addr<addr>_count<n>_tid<tid>_uid<uid>.bin      FC03 request
+  fc03_resp_addr<addr>_count<n>_tid<tid>_uid<uid>.bin      FC03 response
+  fc03_exc__code<c>_<label>_tid<tid>_uid<uid>.bin          FC03 exception
+  fc06_req__addr<addr>_val<v>_tid<tid>_uid<uid>.bin        FC06 request
+  fc06_resp_addr<addr>_val<v>_tid<tid>_uid<uid>.bin        FC06 response
+  fc06_exc__code<c>_<label>_tid<tid>_uid<uid>.bin          FC06 exception
+
+<addr> and <n> are decimal (addr zero-padded to five digits), <v>, <tid>
+and <uid> hexadecimal (four, four and two digits); <label> names the
+exception code (illegal_function, illegal_addr, illegal_value,
+slave_failure). Each file holds the raw MBAP frame: header (7 bytes) + PDU.
+"""FC03 normal response PDU: function, byte-count, registers."""
+Generate canonical Modbus-TCP (MBAP) wire-byte fixtures for the Go codec
+tests. Output is one binary file per vector in this directory.
+
+The frames are packed by hand with `struct`, straight from the Modbus
+Application Protocol v1.1b3 and the Modbus Messaging on TCP/IP guide; this
+script imports nothing outside the standard library. They are anchored
+externally by cross_check.py, which builds the same frames with pymodbus'
+encoder (version pinned in requirements.txt) and requires them to be
+byte-identical. Run both with `make cross-check`.
+
+Regenerate only when the spec interpretation changes, not to track pymodbus
+releases; a regenerated set must leave the cross-check green.
+
+Naming convention (the kind — req, resp, exc — is padded with `_` to four
+characters and followed by `_`):
+  fc03_req__addr<addr>_count<n>_tid<tid>_uid<uid>.bin      FC03 request
+  fc03_resp_addr<addr>_count<n>_tid<tid>_uid<uid>.bin      FC03 response
+  fc03_exc__code<c>_<label>_tid<tid>_uid<uid>.bin          FC03 exception
+  fc06_req__addr<addr>_val<v>_tid<tid>_uid<uid>.bin        FC06 request
+  fc06_resp_addr<addr>_val<v>_tid<tid>_uid<uid>.bin        FC06 response
+  fc06_exc__code<c>_<label>_tid<tid>_uid<uid>.bin          FC06 exception
+
+<addr> and <n> are decimal (addr zero-padded to five digits), <v>, <tid>
+and <uid> hexadecimal (four, four and two digits); <label> names the
+exception code (illegal_function, illegal_addr, illegal_value,
+slave_failure). Each file holds the raw MBAP frame: header (7 bytes) + PDU.
+"""
     body = b"".join(struct.pack(">H", v) for v in values)
     return struct.pack(">BB", 0x03, len(body)) + body
 
 
 def fc06_request(addr: int, value: int) -> bytes:
-    """FC06 Write-Single-Register request PDU."""
+    """
+Generate canonical Modbus-TCP (MBAP) wire-byte fixtures for the Go codec
+tests. Output is one binary file per vector in this directory.
+
+The frames are packed by hand with `struct`, straight from the Modbus
+Application Protocol v1.1b3 and the Modbus Messaging on TCP/IP guide; this
+script imports nothing outside the standard library. They are anchored
+externally by cross_check.py, which builds the same frames with pymodbus'
+encoder (version pinned in requirements.txt) and requires them to be
+byte-identical. Run both with `make cross-check`.
+
+Regenerate only when the spec interpretation changes, not to track pymodbus
+releases; a regenerated set must leave the cross-check green.
+
+Naming convention (the kind — req, resp, exc — is padded with `_` to four
+characters and followed by `_`):
+  fc03_req__addr<addr>_count<n>_tid<tid>_uid<uid>.bin      FC03 request
+  fc03_resp_addr<addr>_count<n>_tid<tid>_uid<uid>.bin      FC03 response
+  fc03_exc__code<c>_<label>_tid<tid>_uid<uid>.bin          FC03 exception
+  fc06_req__addr<addr>_val<v>_tid<tid>_uid<uid>.bin        FC06 request
+  fc06_resp_addr<addr>_val<v>_tid<tid>_uid<uid>.bin        FC06 response
+  fc06_exc__code<c>_<label>_tid<tid>_uid<uid>.bin          FC06 exception
+
+<addr> and <n> are decimal (addr zero-padded to five digits), <v>, <tid>
+and <uid> hexadecimal (four, four and two digits); <label> names the
+exception code (illegal_function, illegal_addr, illegal_value,
+slave_failure). Each file holds the raw MBAP frame: header (7 bytes) + PDU.
+"""FC06 Write-Single-Register request PDU."""
+Generate canonical Modbus-TCP (MBAP) wire-byte fixtures for the Go codec
+tests. Output is one binary file per vector in this directory.
+
+The frames are packed by hand with `struct`, straight from the Modbus
+Application Protocol v1.1b3 and the Modbus Messaging on TCP/IP guide; this
+script imports nothing outside the standard library. They are anchored
+externally by cross_check.py, which builds the same frames with pymodbus'
+encoder (version pinned in requirements.txt) and requires them to be
+byte-identical. Run both with `make cross-check`.
+
+Regenerate only when the spec interpretation changes, not to track pymodbus
+releases; a regenerated set must leave the cross-check green.
+
+Naming convention (the kind — req, resp, exc — is padded with `_` to four
+characters and followed by `_`):
+  fc03_req__addr<addr>_count<n>_tid<tid>_uid<uid>.bin      FC03 request
+  fc03_resp_addr<addr>_count<n>_tid<tid>_uid<uid>.bin      FC03 response
+  fc03_exc__code<c>_<label>_tid<tid>_uid<uid>.bin          FC03 exception
+  fc06_req__addr<addr>_val<v>_tid<tid>_uid<uid>.bin        FC06 request
+  fc06_resp_addr<addr>_val<v>_tid<tid>_uid<uid>.bin        FC06 response
+  fc06_exc__code<c>_<label>_tid<tid>_uid<uid>.bin          FC06 exception
+
+<addr> and <n> are decimal (addr zero-padded to five digits), <v>, <tid>
+and <uid> hexadecimal (four, four and two digits); <label> names the
+exception code (illegal_function, illegal_addr, illegal_value,
+slave_failure). Each file holds the raw MBAP frame: header (7 bytes) + PDU.
+"""
     return struct.pack(">BHH", 0x06, addr, value)
 
 
 def fc06_response(addr: int, value: int) -> bytes:
-    """FC06 normal response PDU (echoes the request body)."""
+    """
+Generate canonical Modbus-TCP (MBAP) wire-byte fixtures for the Go codec
+tests. Output is one binary file per vector in this directory.
+
+The frames are packed by hand with `struct`, straight from the Modbus
+Application Protocol v1.1b3 and the Modbus Messaging on TCP/IP guide; this
+script imports nothing outside the standard library. They are anchored
+externally by cross_check.py, which builds the same frames with pymodbus'
+encoder (version pinned in requirements.txt) and requires them to be
+byte-identical. Run both with `make cross-check`.
+
+Regenerate only when the spec interpretation changes, not to track pymodbus
+releases; a regenerated set must leave the cross-check green.
+
+Naming convention (the kind — req, resp, exc — is padded with `_` to four
+characters and followed by `_`):
+  fc03_req__addr<addr>_count<n>_tid<tid>_uid<uid>.bin      FC03 request
+  fc03_resp_addr<addr>_count<n>_tid<tid>_uid<uid>.bin      FC03 response
+  fc03_exc__code<c>_<label>_tid<tid>_uid<uid>.bin          FC03 exception
+  fc06_req__addr<addr>_val<v>_tid<tid>_uid<uid>.bin        FC06 request
+  fc06_resp_addr<addr>_val<v>_tid<tid>_uid<uid>.bin        FC06 response
+  fc06_exc__code<c>_<label>_tid<tid>_uid<uid>.bin          FC06 exception
+
+<addr> and <n> are decimal (addr zero-padded to five digits), <v>, <tid>
+and <uid> hexadecimal (four, four and two digits); <label> names the
+exception code (illegal_function, illegal_addr, illegal_value,
+slave_failure). Each file holds the raw MBAP frame: header (7 bytes) + PDU.
+"""FC06 normal response PDU (echoes the request body)."""
+Generate canonical Modbus-TCP (MBAP) wire-byte fixtures for the Go codec
+tests. Output is one binary file per vector in this directory.
+
+The frames are packed by hand with `struct`, straight from the Modbus
+Application Protocol v1.1b3 and the Modbus Messaging on TCP/IP guide; this
+script imports nothing outside the standard library. They are anchored
+externally by cross_check.py, which builds the same frames with pymodbus'
+encoder (version pinned in requirements.txt) and requires them to be
+byte-identical. Run both with `make cross-check`.
+
+Regenerate only when the spec interpretation changes, not to track pymodbus
+releases; a regenerated set must leave the cross-check green.
+
+Naming convention (the kind — req, resp, exc — is padded with `_` to four
+characters and followed by `_`):
+  fc03_req__addr<addr>_count<n>_tid<tid>_uid<uid>.bin      FC03 request
+  fc03_resp_addr<addr>_count<n>_tid<tid>_uid<uid>.bin      FC03 response
+  fc03_exc__code<c>_<label>_tid<tid>_uid<uid>.bin          FC03 exception
+  fc06_req__addr<addr>_val<v>_tid<tid>_uid<uid>.bin        FC06 request
+  fc06_resp_addr<addr>_val<v>_tid<tid>_uid<uid>.bin        FC06 response
+  fc06_exc__code<c>_<label>_tid<tid>_uid<uid>.bin          FC06 exception
+
+<addr> and <n> are decimal (addr zero-padded to five digits), <v>, <tid>
+and <uid> hexadecimal (four, four and two digits); <label> names the
+exception code (illegal_function, illegal_addr, illegal_value,
+slave_failure). Each file holds the raw MBAP frame: header (7 bytes) + PDU.
+"""
     return struct.pack(">BHH", 0x06, addr, value)
 
 
 def exception(func: int, exc_code: int) -> bytes:
-    """Exception response PDU: function|0x80, exception-code."""
+    """
+Generate canonical Modbus-TCP (MBAP) wire-byte fixtures for the Go codec
+tests. Output is one binary file per vector in this directory.
+
+The frames are packed by hand with `struct`, straight from the Modbus
+Application Protocol v1.1b3 and the Modbus Messaging on TCP/IP guide; this
+script imports nothing outside the standard library. They are anchored
+externally by cross_check.py, which builds the same frames with pymodbus'
+encoder (version pinned in requirements.txt) and requires them to be
+byte-identical. Run both with `make cross-check`.
+
+Regenerate only when the spec interpretation changes, not to track pymodbus
+releases; a regenerated set must leave the cross-check green.
+
+Naming convention (the kind — req, resp, exc — is padded with `_` to four
+characters and followed by `_`):
+  fc03_req__addr<addr>_count<n>_tid<tid>_uid<uid>.bin      FC03 request
+  fc03_resp_addr<addr>_count<n>_tid<tid>_uid<uid>.bin      FC03 response
+  fc03_exc__code<c>_<label>_tid<tid>_uid<uid>.bin          FC03 exception
+  fc06_req__addr<addr>_val<v>_tid<tid>_uid<uid>.bin        FC06 request
+  fc06_resp_addr<addr>_val<v>_tid<tid>_uid<uid>.bin        FC06 response
+  fc06_exc__code<c>_<label>_tid<tid>_uid<uid>.bin          FC06 exception
+
+<addr> and <n> are decimal (addr zero-padded to five digits), <v>, <tid>
+and <uid> hexadecimal (four, four and two digits); <label> names the
+exception code (illegal_function, illegal_addr, illegal_value,
+slave_failure). Each file holds the raw MBAP frame: header (7 bytes) + PDU.
+"""Exception response PDU: function|0x80, exception-code."""
+Generate canonical Modbus-TCP (MBAP) wire-byte fixtures for the Go codec
+tests. Output is one binary file per vector in this directory.
+
+The frames are packed by hand with `struct`, straight from the Modbus
+Application Protocol v1.1b3 and the Modbus Messaging on TCP/IP guide; this
+script imports nothing outside the standard library. They are anchored
+externally by cross_check.py, which builds the same frames with pymodbus'
+encoder (version pinned in requirements.txt) and requires them to be
+byte-identical. Run both with `make cross-check`.
+
+Regenerate only when the spec interpretation changes, not to track pymodbus
+releases; a regenerated set must leave the cross-check green.
+
+Naming convention (the kind — req, resp, exc — is padded with `_` to four
+characters and followed by `_`):
+  fc03_req__addr<addr>_count<n>_tid<tid>_uid<uid>.bin      FC03 request
+  fc03_resp_addr<addr>_count<n>_tid<tid>_uid<uid>.bin      FC03 response
+  fc03_exc__code<c>_<label>_tid<tid>_uid<uid>.bin          FC03 exception
+  fc06_req__addr<addr>_val<v>_tid<tid>_uid<uid>.bin        FC06 request
+  fc06_resp_addr<addr>_val<v>_tid<tid>_uid<uid>.bin        FC06 response
+  fc06_exc__code<c>_<label>_tid<tid>_uid<uid>.bin          FC06 exception
+
+<addr> and <n> are decimal (addr zero-padded to five digits), <v>, <tid>
+and <uid> hexadecimal (four, four and two digits); <label> names the
+exception code (illegal_function, illegal_addr, illegal_value,
+slave_failure). Each file holds the raw MBAP frame: header (7 bytes) + PDU.
+"""
     return struct.pack(">BB", func | 0x80, exc_code)
 
 
