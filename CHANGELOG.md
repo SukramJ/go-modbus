@@ -3,7 +3,7 @@
 All notable changes to this project are documented in this file. The
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.3.0] - 2026-11-29
 
 ### Added
 
@@ -16,7 +16,8 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `modbustest.Server.WithUnitID(id)`: the mock answers like a gateway in
   front of one device — another unit gets exception 0x0B, a unit-0
   (broadcast) request is executed but not answered. Without it every
-  unit id is answered, as before.
+  unit id is answered, as before. `WithUnitID(0)` fails the test: a
+  server for the broadcast address would answer nothing.
 
 ### Changed
 
@@ -31,7 +32,6 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   with `protocol.ErrAddressOutOfRange` before anything is sent; a device
   answers such a request with ILLEGAL DATA ADDRESS. *Migration:* split a
   read that crosses the end of the address space.
-
 - **Behaviour change:** a call ended by the caller now says so.
   Cancelling the context during a transaction returns an error matching
   `context.Canceled`; a context deadline that expires mid-transaction
@@ -49,8 +49,9 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `Connect` dials without holding the transaction lock. `Close` no longer
   waits for a running dial: it cuts the dial short and that `Connect`
   returns an error wrapping `ErrNotConnected`; a socket that arrives after
-  `Close` is discarded. When two `Connect` calls race, the first socket
-  installed wins.
+  `Close` is discarded, also when `Close` runs while `Connect` installs
+  it, so no socket stays open after `Close` returned. When two `Connect`
+  calls race, the first socket installed wins.
 - `modbustest.Server.Close` closes every accepted connection and cuts a
   `WithDelay` hold short, as `httptest.Server.Close` does; it no longer
   hangs while a client is still connected. A handler returning a PDU the
@@ -58,6 +59,8 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   silent EOF.
 - `modbustest.Bank` answers a read that runs past register 65535 with
   ILLEGAL DATA ADDRESS instead of wrapping to register 0.
+- `modbustest.Bank.SetUint32(0xFFFF, …)` panics instead of writing its
+  low word to register 0.
 - **Behaviour change:** `Connect` validates the `Config` and returns an
   error wrapping the new `ErrInvalidConfig` for an empty host, a port
   outside 1..65535 or a negative `Timeout`, without dialling.

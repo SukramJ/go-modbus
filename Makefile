@@ -96,7 +96,24 @@ tidy: ## sync go.mod / go.sum
 	$(GO) mod tidy
 
 .PHONY: check
-check: vet fmt-check lint test ## the local gate (run it before you push)
+check: vet fmt-check lint notes-check test ## the local gate (run it before you push)
+
+# A held row is published by committing its notes/**/*-held.md file and
+# replacing the "(held) ID" placeholder (a table row or heading) in the
+# report it was held from. notes-check fails when the held text is
+# published but a placeholder for the same ID is still there.
+HELD_PLACEHOLDER := ^(\| |\#+ )\(held\)
+.PHONY: notes-check
+notes-check: ## fail when a published held row still has its "(held) ID" placeholder in notes/
+	@fail=0; \
+	for id in $$(grep -rhoE --exclude='*-held.md' '$(HELD_PLACEHOLDER) [A-Z]+-P[0-9]+-[a-z]+-[0-9]+' notes | awk '{print $$NF}' | sort -u); do \
+	  if grep -rlqF --include='*-held.md' -- "$$id" notes; then \
+	    echo "notes-check: $$id is published in a *-held.md file, but its placeholder remains:"; \
+	    grep -rnE --exclude='*-held.md' '$(HELD_PLACEHOLDER) '"$$id" notes; \
+	    fail=1; \
+	  fi; \
+	done; \
+	exit $$fail
 
 FUZZTIME ?= 5m
 COVER_MIN ?= 90

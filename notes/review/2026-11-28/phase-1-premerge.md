@@ -1,7 +1,7 @@
-# Phase 1 — pre-merge read of the fix wave (go-modbus, held)
+# Phase 1 — pre-merge read of the fix wave (go-modbus)
 
-Held: discusses MB-P1-conc-01. Untracked (`held/` in `.git/info/exclude`).
-2026-11-29, phase-1 verifier (Opus), read-only: nothing changed or
+Discusses MB-P1-conc-01, held in `held/` while open and published after
+its fix merged (#8). 2026-11-29, phase-1 verifier (Opus), read-only: nothing changed or
 committed. Runs in a `git archive HEAD` copy
 `/tmp/claude-1000/-home-markus-Dokumente-GitHub/deb05221-8dcf-4271-a32d-e1a5bfa45806/scratchpad/verify-pm-mb/`,
 `GOMAXPROCS=2 go test -p 2`.

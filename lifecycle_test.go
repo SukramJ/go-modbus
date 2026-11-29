@@ -503,6 +503,34 @@ func TestCloseBetweenDialAndInstallDiscardsSocket(t *testing.T) {
 	}
 }
 
+// TestCloseDuringInstallDiscardsSocket pins the window after Connect's last
+// epoch check: Close cancels the epoch and swaps the (still empty) active
+// view away before Connect installs its socket. Close must still win —
+// Connect reports ErrNotConnected and the socket is closed, not left
+// installed after Close returned (MB-P2-conc-01).
+func TestCloseDuringInstallDiscardsSocket(t *testing.T) {
+	c := New(Config{Host: "127.0.0.1", Port: 1, UnitID: testUnitID})
+	conn := newScriptedConn()
+	c.dial = func(context.Context, string, string) (net.Conn, error) { return conn, nil }
+	retired := make(chan struct{})
+	var once sync.Once
+	c.afterRetire = func() { once.Do(func() { close(retired) }) }
+	closed := make(chan error, 1)
+	c.beforeInstall = func() {
+		go func() { closed <- c.Close() }()
+		<-retired // Close has cancelled the epoch and swapped active
+	}
+	if err := c.Connect(context.Background()); !errors.Is(err, ErrNotConnected) {
+		t.Fatalf("Connect overtaken by Close at install: want ErrNotConnected, got %v", err)
+	}
+	if err := result(t, closed); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if c.IsConnected() || !conn.isClosed() {
+		t.Fatalf("socket left installed after Close: connected=%v closed=%v", c.IsConnected(), conn.isClosed())
+	}
+}
+
 // currentEpoch is the client's epoch at the time of the call.
 func currentEpoch(c *Client) context.Context {
 	c.epochMu.Lock()

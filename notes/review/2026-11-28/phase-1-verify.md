@@ -1,7 +1,7 @@
-# Phase 1 — verification (go-modbus, held)
+# Phase 1 — verification (go-modbus)
 
-Held: covers the held row MB-P1-conc-01 (`held/phase-1-W-held.md`).
-Untracked (`held/` in `.git/info/exclude`). Written 2026-11-29 by the single
+Covers the row MB-P1-conc-01, held in `held/` while open and published
+after its fix merged (#8). Written 2026-11-29 by the single
 phase-1 verifier (Opus), read-only: no tracked file changed, no setting
 changed, nothing committed.
 

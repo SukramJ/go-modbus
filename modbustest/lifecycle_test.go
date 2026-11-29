@@ -190,6 +190,22 @@ func TestNewServerRejectsNilHandler(t *testing.T) {
 	}
 }
 
+// WithUnitID(0) would make the server answer nothing at all (unit 0 is the
+// broadcast address), so it fails the test instead (MB-P2-api-01).
+func TestWithUnitIDZeroFailsTheTest(t *testing.T) {
+	t.Parallel()
+	rec := &fatalTB{recordTB: recordTB{TB: t}}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		modbustest.NewServer(rec, modbustest.NewBank().Handle).WithUnitID(0)
+	}()
+	<-done
+	if errs := rec.recorded(); len(errs) != 1 || !strings.Contains(errs[0], "broadcast") {
+		t.Fatalf("WithUnitID(0): server reported %q, want one fatal error about broadcast", errs)
+	}
+}
+
 // A panicking handler fails the consumer's test and drops the
 // connection; it does not take the test binary down.
 func TestServerReportsPanickingHandler(t *testing.T) {

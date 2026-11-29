@@ -7,7 +7,7 @@ with its closing status. Dispositions, commits and guards in detail:
 
 | ID | Status (from `phase-1-fix.md`) |
 | --- | --- |
-| MB-P1-conc-01 | → `37e9b91` |
+| MB-P1-conc-01 | fixed `37e9b91` (#8): `Client.mu` replaced by `slot`, a one-place semaphore taken with the caller's context; a queued call and `Connect` on a connected client return when their own context ends; guards `TestQueuedCallHonoursItsContext`, `TestConnectDoesNotWaitForTransaction`, `FuzzClientInterrupted` |
 | MB-P1-err-01 | fixed `a8909d4`: a context whose deadline has passed returns `context.DeadlineExceeded` before `SetDeadline`, without poisoning; `CHANGELOG.md` |
 | MB-P1-err-02 | fixed `0821f8b` (verifier's fix): a dial timeout is classed by who owned the deadline — the caller's context (its error) or `Config.Timeout` (`os.ErrDeadlineExc |
 | MB-P1-test-01 | fixed `9e51fd2`: golden frames for the largest FC03 response (125 registers, length 253, 259 bytes), FC03 exceptions 05/06/08/0A/0B, FC06 at 0xFFFF/0xFFFF; pymo |

@@ -135,8 +135,14 @@ func (s *Server) WithMutator(fn func(frame []byte) []byte) *Server {
 // exception 0x0B (gateway target device failed to respond), and a request
 // for unit 0, the broadcast address (Modbus Messaging on TCP/IP
 // §4.4.1.2), is executed but never answered. Without it every unit id is
-// answered, broadcast included.
+// answered, broadcast included. WithUnitID(0) fails the test: the device
+// behind a gateway cannot have the broadcast address, and such a server
+// would answer nothing.
 func (s *Server) WithUnitID(unit byte) *Server {
+	if unit == 0 {
+		s.tb.Helper()
+		s.tb.Fatalf("modbustest: WithUnitID(0): unit 0 is the broadcast address, a gateway's device cannot have it")
+	}
 	s.cfgMu.Lock()
 	defer s.cfgMu.Unlock()
 	s.unit, s.unitSet = unit, true

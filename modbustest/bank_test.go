@@ -142,3 +142,24 @@ func TestBankChecksFunctionBeforeLength(t *testing.T) {
 		t.Errorf("empty request: got %v, want ILLEGAL FUNCTION", exc)
 	}
 }
+
+// SetUint32 at 0xFFFF has no register for its low word; it panics instead
+// of wrapping to register 0 (MB-P2-api-02).
+func TestBankSetUint32RefusesLastRegister(t *testing.T) {
+	t.Parallel()
+	b := modbustest.NewBank()
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Error("SetUint32(0xFFFF) did not panic")
+			}
+		}()
+		b.SetUint32(0xFFFF, 0x0001_0002)
+	}()
+	if v, ok := b.Get(0); ok {
+		t.Fatalf("SetUint32(0xFFFF) wrote register 0 = %#x", v)
+	}
+	if _, ok := b.Get(0xFFFF); ok {
+		t.Fatal("SetUint32(0xFFFF) wrote its high word before refusing")
+	}
+}

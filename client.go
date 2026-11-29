@@ -120,6 +120,12 @@ type Client struct {
 
 	// dial opens the TCP connection; tests replace it to hold a dial open.
 	dial func(ctx context.Context, network, address string) (net.Conn, error)
+
+	// Test seams, nil in production: beforeInstall runs in Connect after
+	// its last epoch check, holding the slot; afterRetire runs in Close
+	// after it swapped the socket away, before it takes the slot.
+	beforeInstall func()
+	afterRetire   func()
 }
 
 // New constructs a Client; it does not open a TCP connection. Call
@@ -184,9 +190,9 @@ func (c *Client) Connect(ctx context.Context) error {
 		return fmt.Errorf("modbus: dial %s: %w", c.addr, errors.Unwrap(err))
 	}
 	defer c.unlockSlot()
-	// Re-checked holding the slot: Close cancels the epoch before it
-	// retires the installed socket, so either it sees this one or this sees
-	// its cancel.
+	// Re-checked holding the slot, so a Close that has already cancelled
+	// the epoch is caught before the install. A Close that cancels it
+	// later is caught by the check after the install below.
 	if epoch.Err() != nil {
 		_ = conn.Close()
 		return fmt.Errorf("modbus: dial %s: closed during connect: %w", c.addr, ErrNotConnected)
@@ -195,7 +201,19 @@ func (c *Client) Connect(ctx context.Context) error {
 		_ = conn.Close() // a concurrent Connect won
 		return nil
 	}
+	if c.beforeInstall != nil {
+		c.beforeInstall()
+	}
 	c.setConnLocked(conn)
+	// Close cancels the epoch before it swaps active away, and this stores
+	// active before it reads the epoch: either Close's swap retires this
+	// socket, or this sees the cancel and retires it itself. Checked before
+	// the install only, a Close that cancelled and swapped (still empty)
+	// in between would leave the socket installed after it returned.
+	if epoch.Err() != nil {
+		c.poisonLocked()
+		return fmt.Errorf("modbus: dial %s: closed during connect: %w", c.addr, ErrNotConnected)
+	}
 	c.logger.Info("modbus.connected", slog.String("addr", c.addr))
 	return nil
 }
@@ -253,6 +271,9 @@ func (c *Client) Close() error {
 	if p := c.active.Swap(nil); p != nil {
 		err = (*p).Close()
 		c.logger.Info("modbus.disconnected", slog.String("addr", c.addr))
+	}
+	if c.afterRetire != nil {
+		c.afterRetire()
 	}
 	c.lockSlot()
 	c.liveLocked() // drops the retired conn
