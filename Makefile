@@ -146,7 +146,12 @@ PYTHON     ?= python3
 CROSS_VENV ?= .venv-cross-check
 
 .PHONY: cross-check
-cross-check: ## check the golden frames byte for byte against pymodbus (pinned in protocol/testdata/requirements.txt)
+cross-check: ## regenerate the golden frames (must not drift), then check them byte for byte against pymodbus (pinned in protocol/testdata/requirements.txt)
+	@# The generator writes in place: a syntax error, a changed frame or a
+	@# frame that is not committed fails the gate.
+	$(PYTHON) -I protocol/testdata/generate_vectors.py >/dev/null
+	git diff --exit-code -- 'protocol/testdata/*.bin'
+	@test -z "$$(git status --porcelain -- 'protocol/testdata/*.bin')" || { echo "uncommitted golden frames:"; git status --porcelain -- 'protocol/testdata/*.bin'; exit 1; }
 	$(PYTHON) -m venv $(CROSS_VENV)
 	$(CROSS_VENV)/bin/pip install --quiet --disable-pip-version-check --require-hashes -r protocol/testdata/requirements.txt
 	$(CROSS_VENV)/bin/python -I protocol/testdata/cross_check.py
