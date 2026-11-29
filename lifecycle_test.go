@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -522,8 +523,13 @@ func TestConnectContextEndsWhileWaitingForSlot(t *testing.T) {
 	defer c.unlockSlot()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
-	if err := c.Connect(ctx); !errors.Is(err, context.DeadlineExceeded) {
+	err := c.Connect(ctx)
+	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("want context.DeadlineExceeded, got %v", err)
+	}
+	// MB-P1-err-150: one "modbus:" prefix, not one per wrapping layer.
+	if n := strings.Count(err.Error(), "modbus:"); n != 1 {
+		t.Errorf("error %q carries %d \"modbus:\" prefixes, want 1", err, n)
 	}
 	if c.IsConnected() || !conn.isClosed() {
 		t.Fatalf("socket kept: connected=%v closed=%v", c.IsConnected(), conn.isClosed())

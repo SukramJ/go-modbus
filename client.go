@@ -180,7 +180,8 @@ func (c *Client) Connect(ctx context.Context) error {
 
 	if err := c.acquireSlot(ctx); err != nil {
 		_ = conn.Close()
-		return fmt.Errorf("modbus: dial %s: %w", c.addr, err)
+		// acquireSlot's error already says "modbus:"; wrap the cause once.
+		return fmt.Errorf("modbus: dial %s: %w", c.addr, errors.Unwrap(err))
 	}
 	defer c.unlockSlot()
 	// Re-checked holding the slot: Close cancels the epoch before it
