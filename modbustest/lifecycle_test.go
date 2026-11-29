@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -161,5 +163,48 @@ func TestServerDropsMalformedRequests(t *testing.T) {
 	}
 	if n := srv.Requests(); n != 0 {
 		t.Fatalf("malformed frames counted as %d requests", n)
+	}
+}
+
+// fatalTB records Fatalf and ends the goroutine, as testing.T does.
+type fatalTB struct {
+	recordTB
+}
+
+func (f *fatalTB) Fatalf(format string, args ...any) {
+	f.Errorf(format, args...)
+	runtime.Goexit()
+}
+
+func TestNewServerRejectsNilHandler(t *testing.T) {
+	t.Parallel()
+	rec := &fatalTB{recordTB: recordTB{TB: t}}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		modbustest.NewServer(rec, nil)
+	}()
+	<-done
+	if errs := rec.recorded(); len(errs) != 1 {
+		t.Fatalf("nil handler: server reported %q, want one fatal error", errs)
+	}
+}
+
+// A panicking handler fails the consumer's test and drops the
+// connection; it does not take the test binary down.
+func TestServerReportsPanickingHandler(t *testing.T) {
+	t.Parallel()
+	rec := &recordTB{TB: t}
+	srv := modbustest.NewServer(rec, func(req []byte) ([]byte, *protocol.ExceptionError) {
+		_ = req[10] // a handler that indexes past a short PDU
+		return nil, nil
+	})
+	c := dial(t, srv)
+	if _, err := c.ReadHoldingRegisters(t.Context(), 0, 1); err == nil {
+		t.Fatal("panicking handler produced an answer")
+	}
+	srv.Close()
+	if errs := rec.recorded(); len(errs) != 1 || !strings.Contains(errs[0], "panic") {
+		t.Fatalf("server reported %q, want one error about the handler's panic", errs)
 	}
 }

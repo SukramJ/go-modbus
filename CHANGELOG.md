@@ -13,6 +13,10 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (below), `modbus.ErrCountMismatch` (FC03 quantity differs from the
   request) and `modbus.ErrEchoMismatch` (FC06 echo differs). The message
   texts changed; match the sentinels, not the text.
+- `modbustest.Server.WithUnitID(id)`: the mock answers like a gateway in
+  front of one device — another unit gets exception 0x0B, a unit-0
+  (broadcast) request is executed but not answered. Without it every
+  unit id is answered, as before.
 
 ### Changed
 
@@ -81,6 +85,10 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and failed the test), and checks the function code before the
   request's length, so an unsupported function with a longer PDU (FC16)
   answers ILLEGAL FUNCTION instead of ILLEGAL DATA VALUE.
+- `modbustest.NewServer` fails the test at once for a nil handler; a
+  handler that panics fails the test through `tb.Errorf` and has its
+  connection dropped instead of aborting the test binary; an accept loop
+  that ends for another reason than `Close` is logged.
 
 ## [0.2.0] - 2026-11-26
 
