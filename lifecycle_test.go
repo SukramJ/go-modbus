@@ -292,3 +292,33 @@ func TestTimeoutAloneIsNoContextError(t *testing.T) {
 		t.Fatalf("device timeout misreported: %v", err)
 	}
 }
+
+// The write side of the poison contract: a socket that refuses the
+// deadline or the request is torn down like one that fails a read.
+func TestSetDeadlineFailurePoisons(t *testing.T) {
+	conn := newScriptedConn()
+	conn.failSetDeadline = errors.New("set deadline refused")
+	c := newScriptedClient(t, conn)
+	_, err := c.ReadHoldingRegisters(context.Background(), 11000, 1)
+	if !errors.Is(err, conn.failSetDeadline) {
+		t.Fatalf("want the SetDeadline error, got %v", err)
+	}
+	if !conn.isClosed() {
+		t.Fatal("socket left open after a failed SetDeadline")
+	}
+	requireNextCallNotConnected(t, c)
+}
+
+func TestWriteFailurePoisons(t *testing.T) {
+	conn := newScriptedConn()
+	conn.failWrite = errors.New("broken pipe")
+	c := newScriptedClient(t, conn)
+	err := c.WriteSingleRegister(context.Background(), 52000, 1)
+	if !errors.Is(err, conn.failWrite) {
+		t.Fatalf("want the write error, got %v", err)
+	}
+	if !conn.isClosed() {
+		t.Fatal("socket left open after a failed write")
+	}
+	requireNextCallNotConnected(t, c)
+}
