@@ -65,6 +65,11 @@ type scriptedConn struct {
 	// expires the connection.
 	honourDeadline bool
 	timer          *time.Timer
+	// beforeRead, when set, runs at the start of every Read with the
+	// number of Reads before it — the instant a test (or the fuzzer) may
+	// interrupt the transaction at a chosen read.
+	beforeRead func(n int)
+	reads      int
 }
 
 func newScriptedConn() *scriptedConn {
@@ -92,6 +97,13 @@ func (s *scriptedConn) forcedDeadlines() int {
 }
 
 func (s *scriptedConn) Read(p []byte) (int, error) {
+	s.mu.Lock()
+	before, idx := s.beforeRead, s.reads
+	s.reads++
+	s.mu.Unlock()
+	if before != nil {
+		before(idx)
+	}
 	s.mu.Lock()
 	expired, closed, ch, delay, waiting := s.expired, s.closed, s.expiredCh, s.delay, s.waiting
 	s.mu.Unlock()
