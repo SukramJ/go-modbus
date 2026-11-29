@@ -131,8 +131,12 @@ func FuzzClientHostileDevice(f *testing.F) {
 
 		// First transaction: nothing unread on the connection yet.
 		out := fuzzRun(ctx, t, c, isRead, address, arg)
-		if isRead && (arg == 0 || arg > 125) {
-			if !errors.Is(out.err, protocol.ErrCountOutOfRange) || len(reqs) != 0 || !c.IsConnected() {
+		if isRead && (arg == 0 || arg > 125 || int(address)+int(arg) > 0x10000) {
+			want := protocol.ErrCountOutOfRange
+			if arg != 0 && arg <= 125 {
+				want = protocol.ErrAddressOutOfRange
+			}
+			if !errors.Is(out.err, want) || len(reqs) != 0 || !c.IsConnected() {
 				t.Fatalf("invalid count %d: err=%v writes=%d connected=%v", arg, out.err, len(reqs), c.IsConnected())
 			}
 			return
@@ -224,9 +228,9 @@ func fuzzCheck(t *testing.T, c *Client, conn *scriptedConn, out fuzzOutcome,
 	switch {
 	case len(stream) < protocol.HeaderLen:
 	case binary.BigEndian.Uint16(stream[2:4]) != 0:
-		consumed = protocol.HeaderLen
+		consumed, sentinel = protocol.HeaderLen, protocol.ErrBadProtocolID
 	case binary.BigEndian.Uint16(stream[4:6]) < 2 || binary.BigEndian.Uint16(stream[4:6]) > protocol.MaxPDULen+1:
-		consumed = protocol.HeaderLen
+		consumed, sentinel = protocol.HeaderLen, protocol.ErrLengthOutOfRange
 	case binary.BigEndian.Uint16(stream[0:2]) != tid:
 		consumed, sentinel = protocol.HeaderLen, ErrTIDMismatch
 	case stream[6] != testUnitID:
@@ -275,6 +279,8 @@ func fuzzCheck(t *testing.T, c *Client, conn *scriptedConn, out fuzzOutcome,
 			}
 		} else if out.err == nil || out.regs != nil {
 			t.Fatalf("bad FC03 reply %x accepted: regs=%v err=%v", respPDU, out.regs, out.err)
+		} else if err == nil && !errors.Is(out.err, ErrCountMismatch) {
+			t.Fatalf("FC03 count mismatch surfaced as %v", out.err)
 		}
 		if errors.As(err, &exc) {
 			fuzzSameException(t, exc, out.err)
@@ -284,6 +290,9 @@ func fuzzCheck(t *testing.T, c *Client, conn *scriptedConn, out fuzzOutcome,
 		if (err == nil && a == address && v == arg) != (out.err == nil) {
 			t.Fatalf("FC06 reply %x: client err=%v, codec err=%v echo=(%d,%d) sent=(%d,%d)",
 				respPDU, out.err, err, a, v, address, arg)
+		}
+		if err == nil && out.err != nil && !errors.Is(out.err, ErrEchoMismatch) {
+			t.Fatalf("FC06 echo mismatch surfaced as %v", out.err)
 		}
 		if errors.As(err, &exc) {
 			fuzzSameException(t, exc, out.err)

@@ -57,6 +57,13 @@ var (
 	ErrShortPDU        = errors.New("modbus/protocol: PDU shorter than function-code requires")
 	ErrOddByteCount    = errors.New("modbus/protocol: FC03 byte-count must be even")
 	ErrWrongFunction   = errors.New("modbus/protocol: PDU function code mismatch")
+	// ErrLengthOutOfRange: the MBAP length field is outside 2..254.
+	ErrLengthOutOfRange = errors.New("modbus/protocol: declared length out of range")
+	// ErrPDUTooLong: a PDU to encode exceeds MaxPDULen.
+	ErrPDUTooLong = errors.New("modbus/protocol: PDU too long")
+	// ErrAddressOutOfRange: an FC03 request whose start address plus
+	// quantity runs past register 65535.
+	ErrAddressOutOfRange = errors.New("modbus/protocol: address range exceeds 65535")
 )
 
 // Header is the parsed MBAP fixed header.
@@ -116,7 +123,7 @@ func EncodeFrame(transactionID uint16, unitID byte, pdu []byte) ([]byte, error) 
 		return nil, ErrEmptyPDU
 	}
 	if len(pdu) > MaxPDULen {
-		return nil, fmt.Errorf("modbus/protocol: PDU too long (%d > %d)", len(pdu), MaxPDULen)
+		return nil, fmt.Errorf("%w: %d > %d", ErrPDUTooLong, len(pdu), MaxPDULen)
 	}
 	out := make([]byte, HeaderLen+len(pdu))
 	binary.BigEndian.PutUint16(out[0:2], transactionID)
@@ -137,7 +144,7 @@ func DecodeHeader(buf []byte) (Header, error) {
 	}
 	declared := binary.BigEndian.Uint16(buf[4:6])
 	if declared < 2 || declared > MaxPDULen+1 {
-		return Header{}, fmt.Errorf("modbus/protocol: declared length %d out of range", declared)
+		return Header{}, fmt.Errorf("%w: %d (must be 2..%d)", ErrLengthOutOfRange, declared, MaxPDULen+1)
 	}
 	return Header{
 		TransactionID: binary.BigEndian.Uint16(buf[0:2]),
@@ -146,11 +153,17 @@ func DecodeHeader(buf []byte) (Header, error) {
 	}, nil
 }
 
-// EncodeReadHoldingRegisters builds an FC03 request PDU.
+// EncodeReadHoldingRegisters builds an FC03 request PDU. It refuses a
+// count outside 1..125 ([ErrCountOutOfRange]) and a range that runs past
+// register 65535 ([ErrAddressOutOfRange]; a device answers such a request
+// with ILLEGAL DATA ADDRESS, spec §6.3).
 func EncodeReadHoldingRegisters(address, count uint16) ([]byte, error) {
 	if count == 0 || count > maxReadCount {
 		return nil, fmt.Errorf("%w: count=%d (must be 1..%d)",
 			ErrCountOutOfRange, count, maxReadCount)
+	}
+	if int(address)+int(count) > 0x10000 {
+		return nil, fmt.Errorf("%w: address=%d count=%d", ErrAddressOutOfRange, address, count)
 	}
 	pdu := make([]byte, 5)
 	pdu[0] = FCReadHoldingRegisters
@@ -212,7 +225,10 @@ func DecodeWriteSingleResponse(pdu []byte) (address, value uint16, err error) {
 }
 
 // requireFunction guards a response PDU. Returns an *ExceptionError when
-// the high bit of the function code is set, ErrWrongFunction otherwise.
+// the high bit of the function code is set and the PDU is exactly the two
+// bytes spec §7 defines (function code, exception code); a longer one is
+// ErrLengthMismatch — a broken device, not a well-formed exception.
+// Returns ErrWrongFunction for any other function code.
 func requireFunction(pdu []byte, want byte) error {
 	if len(pdu) == 0 {
 		return ErrEmptyPDU
@@ -224,6 +240,9 @@ func requireFunction(pdu []byte, want byte) error {
 	case want | exceptionMask:
 		if len(pdu) < 2 {
 			return ErrShortPDU
+		}
+		if len(pdu) != 2 {
+			return fmt.Errorf("%w: exception PDU of %d bytes, want 2", ErrLengthMismatch, len(pdu))
 		}
 		return &ExceptionError{Function: want, ExceptionCode: pdu[1]}
 	default:

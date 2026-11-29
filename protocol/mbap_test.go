@@ -80,6 +80,27 @@ func TestFC03CountOutOfRange(t *testing.T) {
 	}
 }
 
+// AP §6.3: starting address + quantity beyond the 65536-register space is
+// an ILLEGAL DATA ADDRESS on the device; the encoder refuses to send it.
+func TestFC03AddressRangeOverflow(t *testing.T) {
+	for _, c := range []struct{ addr, count uint16 }{{0xFFFF, 2}, {0xFF90, 125}, {0x8000, 125}} {
+		_, err := EncodeReadHoldingRegisters(c.addr, c.count)
+		if int(c.addr)+int(c.count) > 0x10000 {
+			if !errors.Is(err, ErrAddressOutOfRange) {
+				t.Errorf("addr=%d count=%d: want ErrAddressOutOfRange, got %v", c.addr, c.count, err)
+			}
+		} else if err != nil {
+			t.Errorf("addr=%d count=%d: in range, got %v", c.addr, c.count, err)
+		}
+	}
+	if _, err := EncodeReadHoldingRegisters(0xFFFF, 1); err != nil {
+		t.Fatalf("last register alone: %v", err)
+	}
+	if _, err := EncodeReadHoldingRegisters(0xFF83, 125); err != nil {
+		t.Fatalf("125 registers ending at 65535: %v", err)
+	}
+}
+
 func TestEncodeFrameEmptyPDU(t *testing.T) {
 	if _, err := EncodeFrame(1, 1, nil); !errors.Is(err, ErrEmptyPDU) {
 		t.Fatalf("want ErrEmptyPDU, got %v", err)
@@ -87,8 +108,8 @@ func TestEncodeFrameEmptyPDU(t *testing.T) {
 }
 
 func TestEncodeFrameOversizedPDU(t *testing.T) {
-	if _, err := EncodeFrame(1, 1, make([]byte, MaxPDULen+1)); err == nil {
-		t.Fatal("want error for PDU above MaxPDULen, got nil")
+	if _, err := EncodeFrame(1, 1, make([]byte, MaxPDULen+1)); !errors.Is(err, ErrPDUTooLong) {
+		t.Fatalf("want ErrPDUTooLong for a PDU above MaxPDULen, got %v", err)
 	}
 }
 
@@ -121,8 +142,8 @@ func TestDecodeHeaderBadProtocolID(t *testing.T) {
 func TestDecodeHeaderDeclaredLengthOutOfRange(t *testing.T) {
 	for _, declared := range []uint16{0, 1, MaxPDULen + 2, 0xFFFF} {
 		buf := []byte{0x00, 0x01, 0x00, 0x00, byte(declared >> 8), byte(declared), 0xF7}
-		if _, err := DecodeHeader(buf); err == nil {
-			t.Errorf("declared=%d: want length-out-of-range error, got nil", declared)
+		if _, err := DecodeHeader(buf); !errors.Is(err, ErrLengthOutOfRange) {
+			t.Errorf("declared=%d: want ErrLengthOutOfRange, got %v", declared, err)
 		}
 	}
 }
@@ -273,6 +294,19 @@ func TestRequireFunctionShortExceptionPDU(t *testing.T) {
 	err := requireFunction([]byte{0x83}, FCReadHoldingRegisters)
 	if !errors.Is(err, ErrShortPDU) {
 		t.Fatalf("want ErrShortPDU, got %v", err)
+	}
+}
+
+// AP §7 and the §6.x error tables: an exception response is exactly the
+// function code with the high bit set and one exception-code byte.
+func TestExceptionPDUMustBeTwoBytes(t *testing.T) {
+	for _, pdu := range [][]byte{{0x83, 0x02, 0xFF}, {0x83, 0x02, 0xDE, 0xAD, 0xBE, 0xEF}} {
+		if _, err := DecodeReadHoldingResponse(pdu); !errors.Is(err, ErrLengthMismatch) {
+			t.Errorf("FC03 % x: want ErrLengthMismatch, got %v", pdu, err)
+		}
+	}
+	if _, _, err := DecodeWriteSingleResponse([]byte{0x86, 0x02, 0x00}); !errors.Is(err, ErrLengthMismatch) {
+		t.Errorf("FC06 3-byte exception: want ErrLengthMismatch, got %v", err)
 	}
 }
 

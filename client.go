@@ -37,6 +37,12 @@ var (
 	ErrNotConnected = errors.New("modbus: not connected")
 	ErrTIDMismatch  = errors.New("modbus: transaction-id mismatch (stale response?)")
 	ErrUnitMismatch = errors.New("modbus: unit-id mismatch in response")
+	// ErrCountMismatch: a well-framed FC03 response carried another
+	// quantity than requested. The connection stays up.
+	ErrCountMismatch = errors.New("modbus: FC03 register count mismatch")
+	// ErrEchoMismatch: an FC06 response did not echo the request. The
+	// connection stays up.
+	ErrEchoMismatch = errors.New("modbus: FC06 echo mismatch")
 	// ErrInvalidConfig is returned by Connect for a Config no device can
 	// be reached with (empty host, port outside 1..65535, negative Timeout).
 	ErrInvalidConfig = errors.New("modbus: invalid config")
@@ -260,7 +266,7 @@ func (c *Client) ReadHoldingRegisters(ctx context.Context, address, count uint16
 	// gateway). The frame was fully consumed, so the stream stays in
 	// sync — reject without poisoning, mirroring the FC06 echo check.
 	if len(regs) != int(count) {
-		return nil, fmt.Errorf("modbus: FC03 returned %d registers, requested %d", len(regs), count)
+		return nil, fmt.Errorf("%w: returned %d, requested %d", ErrCountMismatch, len(regs), count)
 	}
 	return regs, nil
 }
@@ -278,8 +284,8 @@ func (c *Client) WriteSingleRegister(ctx context.Context, address, value uint16)
 		return err
 	}
 	if gotAddr != address || gotVal != value {
-		return fmt.Errorf("modbus: FC06 echo mismatch: got addr=%d val=%d, sent addr=%d val=%d",
-			gotAddr, gotVal, address, value)
+		return fmt.Errorf("%w: got addr=%d val=%d, sent addr=%d val=%d",
+			ErrEchoMismatch, gotAddr, gotVal, address, value)
 	}
 	return nil
 }

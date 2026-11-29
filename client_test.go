@@ -91,6 +91,7 @@ func TestReadHoldingExceptionBubbles(t *testing.T) {
 	if exc.ExceptionCode != protocol.ExceptionIllegalDataAddress {
 		t.Fatalf("unexpected code: %+v", exc)
 	}
+	requireConnectionInSync(t, c)
 }
 
 func TestWriteSingleExceptionBubbles(t *testing.T) {
@@ -112,6 +113,7 @@ func TestWriteSingleExceptionBubbles(t *testing.T) {
 	if exc.ExceptionCode != protocol.ExceptionIllegalDataAddress {
 		t.Fatalf("unexpected code: %+v", exc)
 	}
+	requireConnectionInSync(t, c)
 }
 
 // --- connection state -------------------------------------------------------
@@ -512,9 +514,12 @@ func TestWriteSingleEchoMismatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := c.WriteSingleRegister(context.Background(), 52000, 1)
-	if err == nil || !contains(err.Error(), "echo mismatch") {
-		t.Fatalf("want echo-mismatch error, got %v", err)
+	if !errors.Is(err, ErrEchoMismatch) {
+		t.Fatalf("want ErrEchoMismatch, got %v", err)
 	}
+	// The frame was fully read, so the stream is in sync and the
+	// connection stays up.
+	requireConnectionInSync(t, c)
 }
 
 // requireNextCallNotConnected asserts the poison contract: after a
@@ -524,6 +529,25 @@ func requireNextCallNotConnected(t *testing.T, c *Client) {
 	t.Helper()
 	if _, err := c.ReadHoldingRegisters(context.Background(), 11000, 1); !errors.Is(err, ErrNotConnected) {
 		t.Fatalf("connection not poisoned: want ErrNotConnected, got %v", err)
+	}
+}
+
+// requireConnectionInSync asserts the other half of the poison contract:
+// a frame that was read in full but rejected (exception, echo or count
+// mismatch) leaves the stream in sync, so the connection stays up and
+// the next transaction runs on it.
+func requireConnectionInSync(t *testing.T, c *Client) {
+	t.Helper()
+	if !c.IsConnected() {
+		t.Fatal("a fully read frame poisoned the connection")
+	}
+	before := c.nextTID.Load()
+	_, err := c.ReadHoldingRegisters(context.Background(), 11000, 1)
+	if errors.Is(err, ErrNotConnected) || c.nextTID.Load() == before {
+		t.Fatalf("next transaction did not reach the wire: %v", err)
+	}
+	if !c.IsConnected() {
+		t.Fatalf("next transaction found the stream out of sync: %v", err)
 	}
 }
 
@@ -609,8 +633,8 @@ func TestFC03OversizedResponseRejected(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := c.ReadHoldingRegisters(context.Background(), 11000, 2)
-	if err == nil || !contains(err.Error(), "returned 4 registers, requested 2") {
-		t.Fatalf("want count-mismatch error, got %v", err)
+	if !errors.Is(err, ErrCountMismatch) {
+		t.Fatalf("want ErrCountMismatch, got %v", err)
 	}
 	// The frame was fully consumed, so the stream is still in sync — a
 	// request whose count matches the canned reply must succeed.
@@ -628,8 +652,8 @@ func TestFC03UndersizedResponseRejected(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := c.ReadHoldingRegisters(context.Background(), 11000, 2)
-	if err == nil || !contains(err.Error(), "returned 1 registers, requested 2") {
-		t.Fatalf("want count-mismatch error, got %v", err)
+	if !errors.Is(err, ErrCountMismatch) {
+		t.Fatalf("want ErrCountMismatch, got %v", err)
 	}
 	if _, err := c.ReadHoldingRegisters(context.Background(), 11000, 1); err != nil {
 		t.Fatalf("stream desynced after count mismatch: %v", err)
@@ -678,15 +702,4 @@ func TestConcurrentReadsAreSerialised(t *testing.T) {
 	if got := maxInflight.Load(); got != 1 {
 		t.Fatalf("transactions were not serialised: max in-flight = %d", got)
 	}
-}
-
-// --- helpers ----------------------------------------------------------------
-
-func contains(s, sub string) bool {
-	for i := 0; i+len(sub) <= len(s); i++ {
-		if s[i:i+len(sub)] == sub {
-			return true
-		}
-	}
-	return false
 }

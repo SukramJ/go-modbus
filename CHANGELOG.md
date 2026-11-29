@@ -5,7 +5,28 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Sentinels for every rejection, matchable with `errors.Is`:
+  `protocol.ErrLengthOutOfRange` (MBAP length field outside 2..254),
+  `protocol.ErrPDUTooLong` (`EncodeFrame`), `protocol.ErrAddressOutOfRange`
+  (below), `modbus.ErrCountMismatch` (FC03 quantity differs from the
+  request) and `modbus.ErrEchoMismatch` (FC06 echo differs). The message
+  texts changed; match the sentinels, not the text.
+
 ### Changed
+
+- **Behaviour change:** an exception response must be exactly two bytes
+  (function code | 0x80, exception code; Modbus Application Protocol
+  §7). A longer one is now `protocol.ErrLengthMismatch` instead of an
+  `*protocol.ExceptionError`; the frame is consumed and the connection
+  stays up. pymodbus 3.13 accepts such a PDU; this codec follows the
+  specification. *Migration:* none for a conforming device.
+- **Behaviour change:** `protocol.EncodeReadHoldingRegisters` (and so
+  `ReadHoldingRegisters`) refuses a range that runs past register 65535
+  with `protocol.ErrAddressOutOfRange` before anything is sent; a device
+  answers such a request with ILLEGAL DATA ADDRESS. *Migration:* split a
+  read that crosses the end of the address space.
 
 - **Behaviour change:** a call ended by the caller now says so.
   Cancelling the context during a transaction returns an error matching
