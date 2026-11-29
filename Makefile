@@ -96,7 +96,7 @@ tidy: ## sync go.mod / go.sum
 	$(GO) mod tidy
 
 .PHONY: check
-check: vet fmt-check lint test ## the pre-commit / pre-push gate
+check: vet fmt-check lint test ## the local gate (run it before you push)
 
 FUZZTIME ?= 5m
 COVER_MIN ?= 90
