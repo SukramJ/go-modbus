@@ -4,8 +4,8 @@ Branch `review/p0`, from `cf72bec` (decisions 9–16). One implementer, no
 sub-agents. Inputs: `phase-0-evidence.md` (rows 01–19), the threat model
 (20–49) and the phase-0 verification (50–59); the verifier's verdicts,
 duplicates and severities were applied. Duplicates are closed through their
-survivor. Rows still held are listed in `held/` and join this table when
-the pull request merges.
+survivor. The one row held during the wave (MB-P0-sup-20) was published
+after the pull request merged.
 
 ## Commits
 
@@ -80,6 +80,7 @@ fix (output kept in the session scratchpad, `modbus-fix/red-*.txt`):
 | MB-P0-sup-25 | duplicate of sup-02 (verifier) | — |
 | MB-P0-sup-03 (low) | fixed `d3deb96` and `477865d`: `protocol/testdata/requirements.txt` pins `pymodbus==3.13.1` by wheel hash (no dependencies); `make cross-check` installs it with `--require-hashes` into `.venv-cross-check` and runs `cross_check.py`; CI job `cross-check`; README, CLAUDE.md and the script say how | CI job `cross-check` |
 | MB-P0-sup-21 (low) | fixed `0cd54c7`, `7d35fcb` (decision 9): auto-merge only for a `go_modules` or `github_actions` semver-patch or semver-minor update outside the family; a major and a null or unknown type are never queued. `7d35fcb` replaced the first version with the family's one gate (go-mqtt, go-hamqtt, go-hamapping carry the same file); this repository holds no PAT, so action updates may auto-merge (decision 9) | — (runs only on GitHub) |
+| MB-P0-sup-20 (published in phase 1, MB-P1-doc-52) | fixed `0cd54c7`, `7d35fcb` (decision 9): the job runs only when both `github.event.pull_request.user.login` and `github.actor` are `dependabot[bot]`; `contents: write` and `pull-requests: write` are set at workflow level (the workflow has one job, so the effective scope is the same as job-scoped); the fetch-metadata pin carries `# v3.1.0`; the merge is queued only for a `go_modules` or `github_actions` semver-patch or semver-minor update outside the family (`7d35fcb`, the family's one gate; the first version, `0cd54c7`, admitted `go_modules` only). The settings half (required checks pinned to app 15368, `enforce_admins`) was run by the owner (decision 10) | the workflow file itself; YAML parsed, the `if:` expressions read back. Not exercised: it only runs under `pull_request_target` on GitHub |
 | MB-P0-sup-22 (low) | deferred to the owner (decision 10): `sha_pinning_required` is a repository setting; the exact `gh api` call is prepared, not run. Every `uses:` is SHA-pinned with a version comment | — |
 | MB-P0-sup-23 (low) | workflow half fixed `477865d` (`release-on-tag.yml` on `v*` only); tag ruleset and immutable releases deferred to the owner (decision 10), calls prepared, not run | — |
 | MB-P0-sup-24 (note) | deferred to the owner (decision 10): required checks pinned to app 15368, including the new `cover` and `cross-check`; call prepared, not run | — |
@@ -109,11 +110,3 @@ HEAD `0cd54c7`, go1.27.4 linux/amd64, golangci-lint 2.14.0, gofumpt v0.12.0.
 - go-mtec2mqtt's `MODBUS_SLAVE` default (api-20) and the consumers'
   adoption of the new error classes (err-01): consumer wave.
 - No version bump, no tag (decision 3).
-# Phase 0 — fix dispositions, held rows (go-modbus)
-
-Held until the phase-0 pull request merges; then this row joins the table
-in `notes/review/2026-11-28/phase-0-fix.md`.
-
-| ID | Disposition | Test or guard |
-| --- | --- | --- |
-| MB-P0-sup-20 | fixed `0cd54c7` ("ci: tighten Dependabot auto-merge gate"): the job runs only when `github.event.pull_request.user.login == 'dependabot[bot]'` (no longer `github.actor`); job-scoped `contents`/`pull-requests: write`, workflow `permissions: {}`; fetch-metadata pin carries `# v3.1.0`; merge queued only for `package-ecosystem == 'go_modules'` and update type semver-patch or semver-minor, never github-actions, major, or null/unknown (decision 9). The settings half (required checks pinned to app 15368, `enforce_admins`) is in `held/phase-0-settings.md`, not run (decision 10) | the workflow file itself; YAML parsed, the `if:` expressions read back. Not exercised: it only runs under `pull_request_target` on GitHub. `package-ecosystem` comes from the Dependabot branch name (`src/dependabot/update_metadata.ts:109` at the pinned SHA), so a gomod update reads `go_modules`. This repository has no `require`, so today no pull request is ever queued |
