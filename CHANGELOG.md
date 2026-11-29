@@ -69,6 +69,13 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   matching `context.DeadlineExceeded` before anything is sent, and the
   connection stays up; it no longer fails the write and drops a healthy
   connection.
+- **Behaviour change:** a `Connect` that times out is classed like a
+  transaction: cut by `Config.Timeout` alone it matches
+  `os.ErrDeadlineExceeded` and no longer, intermittently,
+  `context.DeadlineExceeded`; cut by the caller's context it matches that
+  context's error. The net error's text stays in the message but is no
+  longer wrapped for a timeout. *Migration:* test
+  `context.DeadlineExceeded` first, as for a transaction.
 
 ## [0.2.0] - 2026-11-26
 

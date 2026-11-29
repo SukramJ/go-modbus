@@ -429,3 +429,39 @@ func TestSocketDeadlineFromContextReportsDeadlineExceeded(t *testing.T) {
 	}
 	requireNextCallNotConnected(t, c)
 }
+
+// A dial timeout is classed by who owned the deadline, whatever shape net
+// gives it: Config.Timeout alone is os.ErrDeadlineExceeded only, a tighter
+// context deadline is context.DeadlineExceeded (decision 15).
+func TestConnectTimeoutClassedByDeadlineOwner(t *testing.T) {
+	shapes := map[string]error{
+		"context shape": &net.OpError{Op: "dial", Net: "tcp", Err: context.DeadlineExceeded},
+		"poll shape":    &net.OpError{Op: "dial", Net: "tcp", Err: os.ErrDeadlineExceeded},
+	}
+	for name, dialErr := range shapes {
+		t.Run(name, func(t *testing.T) {
+			c := New(Config{Host: "127.0.0.1", Port: 1, UnitID: testUnitID, Timeout: 50 * time.Millisecond})
+			c.dial = func(context.Context, string, string) (net.Conn, error) { return nil, dialErr }
+
+			err := c.Connect(context.Background())
+			if errors.Is(err, context.DeadlineExceeded) || !errors.Is(err, os.ErrDeadlineExceeded) {
+				t.Errorf("Config.Timeout alone: want os.ErrDeadlineExceeded only, got %v", err)
+			}
+
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+			defer cancel()
+			err = c.Connect(ctx)
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("context deadline: want context.DeadlineExceeded, got %v", err)
+			}
+		})
+	}
+
+	// Not a timeout: the dial error stays wrapped as is.
+	c := New(Config{Host: "127.0.0.1", Port: 1, UnitID: testUnitID})
+	refused := &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}
+	c.dial = func(context.Context, string, string) (net.Conn, error) { return nil, refused }
+	if err := c.Connect(context.Background()); !errors.Is(err, refused) {
+		t.Errorf("refused dial: want the dial error wrapped, got %v", err)
+	}
+}

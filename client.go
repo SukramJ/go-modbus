@@ -166,6 +166,7 @@ func (c *Client) Connect(ctx context.Context) error {
 	stop := context.AfterFunc(epoch, cancel) //nolint:contextcheck // epoch only signals Close; the dial runs on dctx, derived from ctx
 	defer stop()
 
+	_, ctxBound := c.effectiveDeadline(ctx)
 	conn, err := c.dial(dctx, "tcp", c.addr)
 	if epoch.Err() != nil {
 		if conn != nil {
@@ -174,7 +175,7 @@ func (c *Client) Connect(ctx context.Context) error {
 		return fmt.Errorf("modbus: dial %s: closed during connect: %w", c.addr, ErrNotConnected)
 	}
 	if err != nil {
-		return fmt.Errorf("modbus: dial %s: %w", c.addr, err)
+		return c.dialError(ctx, ctxBound, err)
 	}
 
 	if err := c.acquireSlot(ctx); err != nil {
@@ -195,6 +196,28 @@ func (c *Client) Connect(ctx context.Context) error {
 	c.setConnLocked(conn)
 	c.logger.Info("modbus.connected", slog.String("addr", c.addr))
 	return nil
+}
+
+// dialError names who ended a failed dial, as failLocked does for a
+// transaction. net reports a dial timeout either as the poller's
+// os.ErrDeadlineExceeded or as an error matching context.DeadlineExceeded
+// (its dialer timeout is a context deadline), whichever fires first, so a
+// timeout is classed by who owned the deadline: the caller's context (its
+// error) or Config.Timeout (os.ErrDeadlineExceeded only). The net error
+// then keeps its text but is not wrapped, so its own class cannot leak.
+// Any other dial error is wrapped as is.
+func (c *Client) dialError(ctx context.Context, ctxBound bool, err error) error {
+	timeout := errors.Is(err, os.ErrDeadlineExceeded) || errors.Is(err, context.DeadlineExceeded)
+	switch {
+	case ctx.Err() != nil:
+		return fmt.Errorf("modbus: dial %s: %w: %v", c.addr, ctx.Err(), err) //nolint:errorlint // the net error's own class must not leak
+	case !timeout:
+		return fmt.Errorf("modbus: dial %s: %w", c.addr, err)
+	case ctxBound:
+		return fmt.Errorf("modbus: dial %s: %w: %v", c.addr, context.DeadlineExceeded, err) //nolint:errorlint // see above
+	default:
+		return fmt.Errorf("modbus: dial %s: %w: %v", c.addr, os.ErrDeadlineExceeded, err) //nolint:errorlint // see above
+	}
 }
 
 // validate rejects a configuration no device can be reached with.
