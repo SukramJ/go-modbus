@@ -37,13 +37,17 @@ as a regular `go.mod` dependency.
 ```
 client.go               package modbus: Config, Client (Connect/Close/IsConnected/ReadHoldingRegisters/WriteSingleRegister), deadline hook
 client_test.go          client behaviour against modbustest.Server
+lifecycle_test.go       cancel / context deadline / Close / dial interleavings, forced through scriptedConn
+errwrap_test.go         standing guard: every fmt.Errorf in the module wraps an error (%w)
 scriptedconn_test.go    in-memory net.Conn that pins the exact instant a read completes (cancel-hook races)
 protocol/mbap.go        MBAP header + FC03/FC06 PDU encode/decode, ExceptionError
 protocol/*_test.go      golden-frame tests and fuzz targets
-protocol/testdata/      pymodbus-generated golden frames + generate_vectors.py / cross_check.py
+fuzz_test.go            client fuzz target against a hostile device (scriptedConn with a reply hook)
+protocol/testdata/      golden frames (generate_vectors.py, hand-packed) + cross_check.py against pymodbus (requirements.txt)
 modbustest/server.go    exported mock device: Server, Handler, FC03/FC06/Exception helpers
 modbustest/bank.go      Bank: simulated holding-register file (read-only addresses, read cap, write log, write hook)
-.github/workflows/      ci.yml (lint, test matrix, fuzz-smoke), codeql.yml, release-on-tag.yml, dependabot-auto-merge.yml
+.github/workflows/      ci.yml (lint, test matrix, cover, vuln, fuzz-smoke, cross-check), codeql.yml, release-on-tag.yml (v* tags), dependabot-auto-merge.yml
+SECURITY.md             reporting channel and trust model
 .githooks/              pre-commit hook blocking direct commits on main/master
 ```
 
@@ -52,13 +56,14 @@ modbustest/bank.go      Bank: simulated holding-register file (read-only address
 All defined in the `Makefile` (`make help` lists them):
 
 ```sh
-make setup       # install pinned gofumpt/golangci-lint/govulncheck + goimports, git hooks
-make test        # go test -race -count=1 ./...
+make setup       # install pinned gofumpt/golangci-lint/govulncheck/goimports, git hooks
+make test        # go test -race -count=1 -timeout=$(TEST_TIMEOUT) ./... (120s, as in CI)
 make check       # vet + fmt-check + lint + test — the pre-commit/pre-push gate
-make fuzz-smoke  # 10 s per Fuzz target in ./protocol (CI gate)
+make fuzz-smoke  # 10 s per Fuzz target in ./protocol and the root (CI gate)
 make fuzz        # FUZZTIME (default 5m) per target
-make cover-check # per-package coverage gate (COVER_MIN, default 90)
-make vuln        # govulncheck
+make cover-check # per-package coverage gate (COVER_MIN, default 90; CI job cover)
+make vuln        # govulncheck (CI job vuln)
+make cross-check # golden frames against the pinned pymodbus (CI job cross-check)
 ```
 
 ## Code Conventions
@@ -66,9 +71,12 @@ make vuln        # govulncheck
 - **Formatting**: `gofumpt` + `goimports -local sukramj.dev/go-modbus`.
 - **Logging**: `log/slog` only; the client logs connect/disconnect at info.
 - **Errors**: sentinel errors are wrapped, never compared with `==`;
+  every `fmt.Errorf` wraps with `%w` (`errwrap_test.go` enforces it);
   device exceptions surface as `*protocol.ExceptionError` (`errors.AsType`).
+  A call ended by the caller wraps `context.Canceled` /
+  `context.DeadlineExceeded`, one ended by `Close` wraps `ErrNotConnected`.
 - **Wire correctness is anchored externally**: change the codec only
-  together with golden frames regenerated/cross-checked against pymodbus.
+  together with golden frames regenerated and `make cross-check` green.
 - **Git hooks**: `make hooks` blocks direct commits on `main`/`master`.
 - **Commit style**: Conventional Commits with a scope
   (`feat(client): …`, `fix(protocol): …`, `chore(deps): …`).

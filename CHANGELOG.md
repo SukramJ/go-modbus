@@ -5,6 +5,62 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Sentinels for every rejection, matchable with `errors.Is`:
+  `protocol.ErrLengthOutOfRange` (MBAP length field outside 2..254),
+  `protocol.ErrPDUTooLong` (`EncodeFrame`), `protocol.ErrAddressOutOfRange`
+  (below), `modbus.ErrCountMismatch` (FC03 quantity differs from the
+  request) and `modbus.ErrEchoMismatch` (FC06 echo differs). The message
+  texts changed; match the sentinels, not the text.
+
+### Changed
+
+- **Behaviour change:** an exception response must be exactly two bytes
+  (function code | 0x80, exception code; Modbus Application Protocol
+  §7). A longer one is now `protocol.ErrLengthMismatch` instead of an
+  `*protocol.ExceptionError`; the frame is consumed and the connection
+  stays up. pymodbus 3.13 accepts such a PDU; this codec follows the
+  specification. *Migration:* none for a conforming device.
+- **Behaviour change:** `protocol.EncodeReadHoldingRegisters` (and so
+  `ReadHoldingRegisters`) refuses a range that runs past register 65535
+  with `protocol.ErrAddressOutOfRange` before anything is sent; a device
+  answers such a request with ILLEGAL DATA ADDRESS. *Migration:* split a
+  read that crosses the end of the address space.
+
+- **Behaviour change:** a call ended by the caller now says so.
+  Cancelling the context during a transaction returns an error matching
+  `context.Canceled`; a context deadline that expires mid-transaction
+  matches `context.DeadlineExceeded`; a call cut short by `Close` matches
+  `ErrNotConnected`. The I/O error stays wrapped, so
+  `errors.Is(err, os.ErrDeadlineExceeded)` still holds for the first two.
+  A device that misses `Config.Timeout` is reported as before
+  (`os.ErrDeadlineExceeded` only). *Migration:* code that treated every
+  `os.ErrDeadlineExceeded` as a device timeout should test
+  `context.Canceled`, `context.DeadlineExceeded` and `ErrNotConnected`
+  first, typically to skip retry and warn logging at shutdown.
+- `Close` closes the socket instead of forcing a deadline on it, so a
+  transaction that has not yet set its own deadline can no longer make
+  `Close` wait up to `Config.Timeout`.
+- `Connect` dials without holding the transaction lock. `Close` no longer
+  waits for a running dial: it cuts the dial short and that `Connect`
+  returns an error wrapping `ErrNotConnected`; a socket that arrives after
+  `Close` is discarded. When two `Connect` calls race, the first socket
+  installed wins.
+- `modbustest.Server.Close` closes every accepted connection and cuts a
+  `WithDelay` hold short, as `httptest.Server.Close` does; it no longer
+  hangs while a client is still connected. A handler returning a PDU the
+  codec cannot frame now fails the test through `tb.Errorf` instead of a
+  silent EOF.
+- `modbustest.Bank` answers a read that runs past register 65535 with
+  ILLEGAL DATA ADDRESS instead of wrapping to register 0.
+- **Behaviour change:** `Connect` validates the `Config` and returns an
+  error wrapping the new `ErrInvalidConfig` for an empty host, a port
+  outside 1..65535 or a negative `Timeout`, without dialling.
+  *Migration:* none for a working configuration; a caller that relied on
+  `Connect` failing at the dial for such values now gets the error
+  earlier.
+
 ## [0.2.0] - 2026-11-26
 
 ### Changed

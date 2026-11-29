@@ -4,6 +4,7 @@
 package protocol
 
 import (
+	"errors"
 	"testing"
 )
 
@@ -33,12 +34,14 @@ func FuzzDecodeHeader(f *testing.F) {
 func FuzzDecodeReadHoldingResponse(f *testing.F) {
 	f.Add([]byte{0x03, 0x04, 0xFF, 0xFF, 0xFE, 0x0C}) // two registers
 	f.Add([]byte{0x83, 0x02})                         // exception: illegal address
+	f.Add([]byte{0x83, 0x02, 0xFF})                   // exception with a trailing byte
 	f.Add([]byte{0x03, 0x00})                         // zero byte-count
 	f.Add([]byte{0x03, 0x03, 0xAA, 0xBB, 0xCC})       // odd byte-count
 	f.Add([]byte{0x06, 0xCB, 0x20, 0x00, 0x01})       // wrong function
 	f.Add([]byte{})
 	f.Fuzz(func(t *testing.T, pdu []byte) {
 		regs, err := DecodeReadHoldingResponse(pdu)
+		requireExactException(t, pdu, err)
 		if err != nil {
 			return
 		}
@@ -54,10 +57,12 @@ func FuzzDecodeReadHoldingResponse(f *testing.F) {
 func FuzzDecodeWriteSingleResponse(f *testing.F) {
 	f.Add([]byte{0x06, 0xCB, 0x20, 0x00, 0x01}) // valid echo
 	f.Add([]byte{0x86, 0x02})                   // exception: illegal address
+	f.Add([]byte{0x86, 0x02, 0x00})             // exception with a trailing byte
 	f.Add([]byte{0x06, 0x00, 0x01})             // truncated
 	f.Add([]byte{})
 	f.Fuzz(func(t *testing.T, pdu []byte) {
 		_, _, err := DecodeWriteSingleResponse(pdu)
+		requireExactException(t, pdu, err)
 		if err == nil && len(pdu) != 5 {
 			t.Fatalf("accepted FC06 response with %d bytes, want exactly 5", len(pdu))
 		}
@@ -70,8 +75,12 @@ func FuzzFrameRoundTrip(f *testing.F) {
 	f.Add(uint16(0xFFFF), byte(255), uint16(0xFFFF), uint16(0))
 	f.Fuzz(func(t *testing.T, tid uint16, uid byte, addr, count uint16) {
 		pdu, err := EncodeReadHoldingRegisters(addr, count)
+		inRange := count >= 1 && count <= 125 && int(addr)+int(count) <= 0x10000
+		if (err == nil) != inRange {
+			t.Fatalf("addr=%d count=%d: in range=%v, err=%v", addr, count, inRange, err)
+		}
 		if err != nil {
-			return // invalid count — nothing to round-trip
+			return // invalid count or range — nothing to round-trip
 		}
 		frame, err := EncodeFrame(tid, uid, pdu)
 		if err != nil {
@@ -86,4 +95,14 @@ func FuzzFrameRoundTrip(f *testing.F) {
 				h, h.Length(), tid, uid, len(pdu))
 		}
 	})
+}
+
+// requireExactException holds a decoder to AP §7: it reports a device
+// exception only for a PDU of exactly two bytes.
+func requireExactException(t *testing.T, pdu []byte, err error) {
+	t.Helper()
+	var exc *ExceptionError
+	if errors.As(err, &exc) && len(pdu) != 2 {
+		t.Fatalf("accepted a %d-byte exception PDU % x as %v", len(pdu), pdu, exc)
+	}
 }

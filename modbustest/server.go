@@ -35,9 +35,12 @@ type Handler func(req []byte) (pdu []byte, exc *protocol.ExceptionError)
 // port. Construct with [NewServer]; it is closed automatically when the
 // test that created it ends.
 type Server struct {
+	tb       testing.TB
 	listener net.Listener
 	addr     *net.TCPAddr
 	handler  Handler
+	// done is closed by Close: it cuts a held-back response short.
+	done chan struct{}
 
 	// cfgMu guards the knobs below, which a test may change while the
 	// server is already serving.
@@ -54,6 +57,7 @@ type Server struct {
 	mu     sync.Mutex
 	closed bool
 	count  int
+	conns  map[net.Conn]struct{} // accepted and still served; guarded by mu
 }
 
 // NewServer starts a server answering every request through h. The
@@ -70,9 +74,12 @@ func NewServer(tb testing.TB, h Handler) *Server {
 		tb.Fatalf("modbustest: listener address is %T, not *net.TCPAddr", l.Addr())
 	}
 	s := &Server{
+		tb:       tb,
 		listener: l,
 		addr:     addr,
 		handler:  h,
+		done:     make(chan struct{}),
+		conns:    map[net.Conn]struct{}{},
 	}
 	tb.Cleanup(s.Close)
 	s.wg.Add(1)
@@ -123,8 +130,10 @@ func (s *Server) WithCloseAfterReply() *Server {
 	return s
 }
 
-// Close stops the listener and waits for every connection to end. Safe
-// to call more than once.
+// Close stops the listener, closes every accepted connection (as
+// httptest.Server.Close does), cuts a held-back response short, and waits
+// for the serving goroutines to end. A client still connected sees its
+// connection closed. Safe to call more than once.
 func (s *Server) Close() {
 	s.mu.Lock()
 	if s.closed {
@@ -132,8 +141,16 @@ func (s *Server) Close() {
 		return
 	}
 	s.closed = true
+	close(s.done)
+	conns := make([]net.Conn, 0, len(s.conns))
+	for c := range s.conns {
+		conns = append(conns, c)
+	}
 	s.mu.Unlock()
 	_ = s.listener.Close()
+	for _, c := range conns {
+		_ = c.Close()
+	}
 	s.wg.Wait()
 }
 
@@ -144,7 +161,15 @@ func (s *Server) acceptLoop() {
 		if err != nil {
 			return // listener closed
 		}
+		s.mu.Lock()
+		if s.closed {
+			s.mu.Unlock()
+			_ = conn.Close()
+			return
+		}
+		s.conns[conn] = struct{}{}
 		s.wg.Add(1)
+		s.mu.Unlock()
 		go s.serve(conn)
 	}
 }
@@ -157,7 +182,12 @@ func (s *Server) knobs() (delay time.Duration, mutate func([]byte) []byte, close
 
 func (s *Server) serve(conn net.Conn) {
 	defer s.wg.Done()
-	defer func() { _ = conn.Close() }()
+	defer func() {
+		_ = conn.Close()
+		s.mu.Lock()
+		delete(s.conns, conn)
+		s.mu.Unlock()
+	}()
 	for {
 		header := make([]byte, protocol.HeaderLen)
 		if _, err := io.ReadFull(conn, header); err != nil {
@@ -178,7 +208,13 @@ func (s *Server) serve(conn net.Conn) {
 		s.mu.Unlock()
 		delay, mutate, closeAfter := s.knobs()
 		if delay > 0 {
-			time.Sleep(delay)
+			timer := time.NewTimer(delay)
+			select {
+			case <-timer.C:
+			case <-s.done:
+				timer.Stop()
+				return
+			}
 		}
 		pdu, exc := s.handler(req)
 		if pdu == nil && exc == nil {
@@ -191,6 +227,9 @@ func (s *Server) serve(conn net.Conn) {
 		}
 		out, err := protocol.EncodeFrame(h.TransactionID, h.UnitID, respPDU)
 		if err != nil {
+			// A broken handler, not a device behaviour: fail the
+			// consumer's test loudly instead of a silent EOF.
+			s.tb.Errorf("modbustest: handler returned an unencodable %d-byte PDU: %v", len(respPDU), err)
 			return
 		}
 		if mutate != nil {

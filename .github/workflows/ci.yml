@@ -1,11 +1,15 @@
 # GitHub Actions CI for go-modbus.
 #
 # Jobs: lint (go vet + gofumpt + golangci-lint), test (race detector
-# across the OS triplet consumers build on), fuzz-smoke (10s per Fuzz
-# target in ./protocol — a cheap regression net between the periodic
-# longer `make fuzz` runs). Concurrency cancels stale runs on the
-# same ref so a fast-pushing developer isn't billed for outdated
-# commits.
+# across the OS triplet consumers build on), cover (the per-package
+# coverage floor, `make cover-check`), vuln (govulncheck), fuzz-smoke
+# (10s per Fuzz target in ./protocol and the module root — a cheap
+# regression net between the periodic longer `make fuzz` runs) and
+# cross-check (the golden frames against the pinned pymodbus). The weekly
+# schedule reruns every job, so vuln also sees advisories published after
+# the last push. Concurrency
+# cancels stale runs on the same ref so a fast-pushing developer isn't
+# billed for outdated commits.
 name: ci
 
 on:
@@ -13,6 +17,8 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  schedule:
+    - cron: "41 4 * * 1" # weekly Monday 04:41 UTC
 
 permissions:
   contents: read
@@ -34,6 +40,9 @@ env:
   # step with the versions `make setup` installs.
   GOFUMPT_VERSION: "v0.12.0"
   GOLANGCI_LINT_VERSION: "v2.14.0"
+  GOVULNCHECK_VERSION: "v1.8.0"
+  # Same value as TEST_TIMEOUT in the Makefile.
+  TEST_TIMEOUT: "120s"
 
 jobs:
   lint:
@@ -41,6 +50,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: ${{ env.GO_VERSION }}
@@ -70,6 +81,8 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: ${{ env.GO_VERSION }}
@@ -78,16 +91,60 @@ jobs:
         env:
           # Race detector requires CGo; enable just for this step.
           CGO_ENABLED: "1"
-        run: go test -race -count=1 -timeout=120s ./...
+        run: go test -race -count=1 -timeout=${{ env.TEST_TIMEOUT }} ./...
+
+  cover:
+    name: cover
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+      - name: per-package coverage floor
+        env:
+          CGO_ENABLED: "1"
+        run: make cover-check TEST_TIMEOUT=${{ env.TEST_TIMEOUT }}
+
+  vuln:
+    name: vuln
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+      - name: govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@${{ env.GOVULNCHECK_VERSION }}
+          govulncheck ./...
+
+  cross-check:
+    name: cross-check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: golden frames against the pinned pymodbus
+        run: make cross-check
 
   fuzz-smoke:
     name: fuzz-smoke
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
-      - name: fuzz smoke (10s per ./protocol Fuzz target)
+      - name: fuzz smoke (10s per Fuzz target in ./protocol and the module root)
         run: make fuzz-smoke
