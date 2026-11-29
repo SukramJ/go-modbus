@@ -7,9 +7,11 @@
 # regression net between the periodic longer `make fuzz` runs) and
 # cross-check (the golden frames against the pinned pymodbus). The weekly
 # schedule reruns every job, so vuln also sees advisories published after
-# the last push. Concurrency
-# cancels stale runs on the same ref so a fast-pushing developer isn't
-# billed for outdated commits.
+# the last push. Concurrency cancels stale pull-request runs on the same
+# ref so a fast-pushing developer isn't billed for outdated commits; a run
+# on main (push or the weekly schedule, each in its own group) is never
+# cancelled, so a merge cannot cancel the weekly vuln pass. The Go version
+# comes from go.mod (one place to bump).
 name: ci
 
 on:
@@ -24,11 +26,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  GO_VERSION: "1.27.4"
   # The tools below are pinned, not @latest. Dependabot tracks go.mod
   # requires, not go-install lines in a workflow, so these are bumped by
   # hand — deliberately: raise the version, run `make check`, and fix or
@@ -48,13 +49,14 @@ jobs:
   lint:
     name: lint
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: go.mod
           cache: true
       - name: go vet
         run: go vet ./...
@@ -75,6 +77,7 @@ jobs:
   test:
     name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -85,7 +88,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: go.mod
           cache: true
       - name: go test
         env:
@@ -96,13 +99,14 @@ jobs:
   cover:
     name: cover
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: go.mod
           cache: true
       - name: per-package coverage floor
         env:
@@ -112,13 +116,14 @@ jobs:
   vuln:
     name: vuln
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: go.mod
           cache: true
       - name: govulncheck
         run: |
@@ -128,23 +133,44 @@ jobs:
   cross-check:
     name: cross-check
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # A fixed interpreter for pymodbus instead of whatever python3 the
+      # runner image carries (the minor the cross-check was last run with; patch
+      # releases come and go from the runner images).
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
       - name: golden frames against the pinned pymodbus
         run: make cross-check
 
   fuzz-smoke:
     name: fuzz-smoke
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: go.mod
           cache: true
       - name: fuzz smoke (10s per Fuzz target in ./protocol and the module root)
         run: make fuzz-smoke
+      # go test -fuzz writes a failing input to testdata/fuzz/<Target>/ on
+      # the runner and prints only its path; keep the bytes so the finding
+      # can be reproduced and committed as a seed.
+      - name: keep failing fuzz inputs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-failures
+          path: |
+            testdata/fuzz/
+            protocol/testdata/fuzz/
+          if-no-files-found: ignore
+          retention-days: 30

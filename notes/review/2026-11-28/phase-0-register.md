@@ -8,9 +8,9 @@ with the test or guard of each row), `decisions.md` rows 9–16. Severity is the
 verifier's for every medium and for the sampled lows; the rest is the
 reviewer's.
 
-**One row held back** until this pull request merges: MB-P0-sup-20, fixed
-`0cd54c7`, `7d35fcb` (decision 9, the family's one Dependabot gate). The
-threat model and the verification are published with this pull request.
+MB-P0-sup-20 was held back until this pull request (#6) merged and is
+published below (phase 1, MB-P1-doc-52). The threat model and the
+verification are published with this pull request.
 
 | ID | Disposition | Test or guard |
 | --- | --- | --- |
@@ -51,7 +51,7 @@ threat model and the verification are published with this pull request.
 | MB-P0-sup-24 (note) | deferred to the owner (decision 10): required checks pinned to app 15368, including the new `cover` and `cross-check`; call prepared, not run | — |
 | MB-P0-sup-26 (note) | fixed `477865d`: `persist-credentials: false` on every checkout (ci, codeql, release); the release step takes its token from `env` | — |
 | MB-P0-sup-27 (note) | fixed `477865d`: `goimports` pinned (`GOIMPORTS_VERSION ?= v0.39.0`) like the other tools; tracked hooks via `core.hooksPath` accepted (threat model: owner-reviewed changes only) | — |
-| (held) MB-P0-sup-20 | fixed `0cd54c7`, `7d35fcb` (decision 9) | — (runs only on GitHub) |
+| MB-P0-sup-20 (low) | fixed `0cd54c7`, `7d35fcb` (decision 9): the auto-merge job runs only for a pull request authored and triggered by `dependabot[bot]`; workflow-level `contents`/`pull-requests: write` (one job); patch or minor `go_modules` or `github_actions` updates outside the family only | — (runs only on GitHub) |
 
 ## Guards at `7d35fcb`
 

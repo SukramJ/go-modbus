@@ -7,7 +7,8 @@ assert it produces the same MBAP bytes as our hand-rolled fixtures in
 generate_vectors.py.
 
 If this script passes, the goldenfiles are spec-conformant by virtue of
-matching a battle-tested reference implementation.
+matching a battle-tested reference implementation. Every *.bin in this
+directory must be checked here: a frame without a check fails the run.
 """
 
 from __future__ import annotations
@@ -29,6 +30,13 @@ from pymodbus.pdu import ExceptionResponse
 
 OUT = Path(__file__).parent
 
+# Same data as generate_vectors.py.
+MAX_REGS = [(i * 0x0101) & 0xFFFF for i in range(125)]
+MORE_EXCEPTIONS = [(5, "acknowledge"), (6, "server_busy"), (8, "memory_parity"),
+                   (10, "gateway_path"), (11, "gateway_target")]
+
+CHECKED: set[str] = set()
+
 
 def build_socket_framer() -> FramerSocket:
     """pymodbus' MBAP/TCP framer (the 'socket' framer in config)."""
@@ -45,6 +53,7 @@ def encode_via_pymodbus(pdu, tid: int, uid: int) -> bytes:
 
 
 def assert_eq(label: str, got: bytes, want_path: Path) -> None:
+    CHECKED.add(want_path.name)
     want = want_path.read_bytes()
     if got != want:
         sys.stderr.write(f"MISMATCH: {label}\n")
@@ -98,10 +107,17 @@ def main() -> None:
         encode_via_pymodbus(resp, tid=0x0001, uid=0xF7),
         OUT / "fc03_resp_addr10000_count8_tid0001_uidf7.bin",
     )
+    resp = ReadHoldingRegistersResponse(registers=MAX_REGS)
+    assert_eq(
+        "fc03_resp count=125 (largest legal response)",
+        encode_via_pymodbus(resp, tid=0x0004, uid=0xF7),
+        OUT / "fc03_resp_addr00000_count125_tid0004_uidf7.bin",
+    )
 
     # FC03 exceptions
     for code, label in [(1, "illegal_function"), (2, "illegal_addr"),
-                        (3, "illegal_value"), (4, "slave_failure")]:
+                        (3, "illegal_value"), (4, "slave_failure"),
+                        *MORE_EXCEPTIONS]:
         exc = ExceptionResponse(function_code=0x03, exception_code=code)
         assert_eq(
             f"fc03_exc code={code}",
@@ -130,8 +146,27 @@ def main() -> None:
         encode_via_pymodbus(exc, tid=0x0010, uid=0xF7),
         OUT / "fc06_exc__code2_illegal_addr_tid0010_uidf7.bin",
     )
+    req = WriteSingleRegisterRequest(address=0xFFFF, registers=[0xFFFF])
+    assert_eq(
+        "fc06_req addr=65535 val=0xffff",
+        encode_via_pymodbus(req, tid=0x0011, uid=0xF7),
+        OUT / "fc06_req__addr65535_valffff_tid0011_uidf7.bin",
+    )
+    resp = WriteSingleRegisterResponse(address=0xFFFF, registers=[0xFFFF])
+    assert_eq(
+        "fc06_resp addr=65535 val=0xffff",
+        encode_via_pymodbus(resp, tid=0x0011, uid=0xF7),
+        OUT / "fc06_resp_addr65535_valffff_tid0011_uidf7.bin",
+    )
 
-    print("all goldenfiles match pymodbus output")
+    unchecked = sorted({p.name for p in OUT.glob("*.bin")} - CHECKED)
+    if unchecked:
+        sys.stderr.write("golden frames without a cross-check:\n")
+        for name in unchecked:
+            sys.stderr.write(f"  {name}\n")
+        sys.exit(1)
+
+    print(f"all {len(CHECKED)} goldenfiles match pymodbus output")
 
 
 if __name__ == "__main__":

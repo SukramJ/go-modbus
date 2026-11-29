@@ -104,3 +104,41 @@ func TestBankReadDoesNotWrap(t *testing.T) {
 		t.Fatalf("read 65535+1 = % x / %v", pdu, exc)
 	}
 }
+
+// AP §6.3: an FC03 quantity outside 1..125 is ILLEGAL DATA VALUE, also
+// when no MaxRead cap is set (zero means the protocol limit).
+func TestBankReadQuantityProtocolLimit(t *testing.T) {
+	t.Parallel()
+	bank := modbustest.NewBank()
+	for a := range 200 {
+		bank.Set(uint16(a), 1) //nolint:gosec // a < 200
+	}
+	for _, count := range []uint16{126, 0x7FFF, 0xFFFF} {
+		pdu, exc := bank.Handle([]byte{0x03, 0, 0, byte(count >> 8), byte(count)})
+		if pdu != nil || exc == nil || exc.ExceptionCode != protocol.ExceptionIllegalDataValue {
+			t.Errorf("count %d: got %x/%v, want ILLEGAL DATA VALUE", count, pdu, exc)
+		}
+	}
+	if pdu, exc := bank.Handle([]byte{0x03, 0, 0, 0, 125}); exc != nil || len(pdu) != 252 {
+		t.Fatalf("count 125: got %d bytes / %v", len(pdu), exc)
+	}
+}
+
+// AP §6: the function code is checked before the request's length, so an
+// unsupported function with a longer PDU (FC16) is ILLEGAL FUNCTION.
+func TestBankChecksFunctionBeforeLength(t *testing.T) {
+	t.Parallel()
+	bank := modbustest.NewBank()
+	fc16 := []byte{0x10, 0, 0, 0, 1, 2, 0, 7}
+	if _, exc := bank.Handle(fc16); exc == nil || exc.ExceptionCode != protocol.ExceptionIllegalFunction {
+		t.Fatalf("FC16 with its real length: got %v, want ILLEGAL FUNCTION", exc)
+	}
+	for _, req := range [][]byte{{0x03, 0, 0, 0}, {0x06, 0, 0, 0, 1, 9}} {
+		if _, exc := bank.Handle(req); exc == nil || exc.ExceptionCode != protocol.ExceptionIllegalDataValue {
+			t.Errorf("% x: got %v, want ILLEGAL DATA VALUE", req, exc)
+		}
+	}
+	if _, exc := bank.Handle(nil); exc == nil || exc.ExceptionCode != protocol.ExceptionIllegalFunction {
+		t.Errorf("empty request: got %v, want ILLEGAL FUNCTION", exc)
+	}
+}

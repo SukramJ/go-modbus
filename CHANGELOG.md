@@ -13,6 +13,10 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (below), `modbus.ErrCountMismatch` (FC03 quantity differs from the
   request) and `modbus.ErrEchoMismatch` (FC06 echo differs). The message
   texts changed; match the sentinels, not the text.
+- `modbustest.Server.WithUnitID(id)`: the mock answers like a gateway in
+  front of one device — another unit gets exception 0x0B, a unit-0
+  (broadcast) request is executed but not answered. Without it every
+  unit id is answered, as before.
 
 ### Changed
 
@@ -60,6 +64,35 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   *Migration:* none for a working configuration; a caller that relied on
   `Connect` failing at the dial for such values now gets the error
   earlier.
+- A call waiting for another caller's transaction honours its own
+  context: it returns an error matching `context.Canceled` or
+  `context.DeadlineExceeded` as soon as its context ends, instead of once
+  the transaction ahead of it is done. `Connect` on a connected client
+  returns at once, also while a transaction is on the wire.
+- A call whose context deadline has already passed returns an error
+  matching `context.DeadlineExceeded` before anything is sent, and the
+  connection stays up; it no longer fails the write and drops a healthy
+  connection.
+- **Behaviour change:** a `Connect` that times out is classed like a
+  transaction: cut by `Config.Timeout` alone it matches
+  `os.ErrDeadlineExceeded` and no longer, intermittently,
+  `context.DeadlineExceeded`; cut by the caller's context it matches that
+  context's error. The net error's text stays in the message but is no
+  longer wrapped for a timeout. *Migration:* test
+  `context.DeadlineExceeded` first, as for a transaction.
+- `modbustest.Bank` answers an FC03 quantity above 125 with ILLEGAL DATA
+  VALUE also without a `MaxRead` cap (it built an unencodable response
+  and failed the test), and checks the function code before the
+  request's length, so an unsupported function with a longer PDU (FC16)
+  answers ILLEGAL FUNCTION instead of ILLEGAL DATA VALUE.
+- `modbustest.NewServer` fails the test at once for a nil handler; a
+  handler that panics fails the test through `tb.Errorf` and has its
+  connection dropped instead of aborting the test binary; an accept loop
+  that ends for another reason than `Close` is logged.
+- `*protocol.ExceptionError` messages name codes 04 and 06 as in Modbus
+  Application Protocol v1.1b3: "server device failure" and "server device
+  busy" (were "slave …"). The identifiers are unchanged; match the code,
+  not the text.
 
 ## [0.2.0] - 2026-11-26
 

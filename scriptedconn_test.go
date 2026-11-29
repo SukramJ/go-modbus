@@ -60,6 +60,16 @@ type scriptedConn struct {
 	// a SetDeadline with a future deadline (a socket the OS gave up on).
 	failWrite       error
 	failSetDeadline error
+	// honourDeadline, when set, lets a future deadline expire on its own
+	// like a real socket's (a timer); otherwise only a forced deadline
+	// expires the connection.
+	honourDeadline bool
+	timer          *time.Timer
+	// beforeRead, when set, runs at the start of every Read with the
+	// number of Reads before it — the instant a test (or the fuzzer) may
+	// interrupt the transaction at a chosen read.
+	beforeRead func(n int)
+	reads      int
 }
 
 func newScriptedConn() *scriptedConn {
@@ -87,6 +97,13 @@ func (s *scriptedConn) forcedDeadlines() int {
 }
 
 func (s *scriptedConn) Read(p []byte) (int, error) {
+	s.mu.Lock()
+	before, idx := s.beforeRead, s.reads
+	s.reads++
+	s.mu.Unlock()
+	if before != nil {
+		before(idx)
+	}
 	s.mu.Lock()
 	expired, closed, ch, delay, waiting := s.expired, s.closed, s.expiredCh, s.delay, s.waiting
 	s.mu.Unlock()
@@ -211,6 +228,21 @@ func (s *scriptedConn) SetDeadline(t time.Time) error {
 		if s.expired {
 			s.expired = false
 			s.expiredCh = make(chan struct{})
+		}
+		if s.timer != nil {
+			s.timer.Stop()
+			s.timer = nil
+		}
+		if s.honourDeadline && !t.IsZero() {
+			ch := s.expiredCh
+			s.timer = time.AfterFunc(time.Until(t), func() {
+				s.mu.Lock()
+				defer s.mu.Unlock()
+				if s.expiredCh == ch && !s.expired {
+					s.expired = true
+					close(ch)
+				}
+			})
 		}
 		return nil
 	}

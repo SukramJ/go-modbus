@@ -7,6 +7,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -16,21 +17,12 @@ import (
 // TestEveryErrorfWrapsASentinel is the standing guard for the error
 // contract (CLAUDE.md, "Errors"): every error the module builds with
 // fmt.Errorf wraps something with %w, so a caller can always match it
-// with errors.Is or errors.As instead of reading its text. It parses the
-// non-test sources of every package.
+// with errors.Is or errors.As instead of reading its text, and every
+// errors.New is a package-level sentinel. It parses the non-test sources
+// of every package in the module (testdata and dot-directories skipped),
+// so a new package is guarded without editing a list.
 func TestEveryErrorfWrapsASentinel(t *testing.T) {
-	var files []string
-	for _, dir := range []string{".", "protocol", "modbustest"} {
-		m, err := filepath.Glob(filepath.Join(dir, "*.go"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, f := range m {
-			if !strings.HasSuffix(f, "_test.go") {
-				files = append(files, f)
-			}
-		}
-	}
+	files := moduleSources(t)
 	if len(files) < 4 {
 		t.Fatalf("found only %d source files: %v", len(files), files)
 	}
@@ -41,16 +33,27 @@ func TestEveryErrorfWrapsASentinel(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		sentinels := map[*ast.CallExpr]bool{}
+		for _, decl := range f.Decls {
+			if gd, ok := decl.(*ast.GenDecl); ok && gd.Tok == token.VAR {
+				ast.Inspect(gd, func(n ast.Node) bool {
+					if call, ok := n.(*ast.CallExpr); ok && isCall(call, "errors", "New") {
+						sentinels[call] = true
+					}
+					return true
+				})
+			}
+		}
 		ast.Inspect(f, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
 			if !ok {
 				return true
 			}
-			sel, ok := call.Fun.(*ast.SelectorExpr)
-			if !ok || sel.Sel.Name != "Errorf" {
+			if isCall(call, "errors", "New") && !sentinels[call] {
+				t.Errorf("%s: errors.New outside a package-level var; declare a sentinel", fset.Position(call.Pos()))
 				return true
 			}
-			if pkg, ok := sel.X.(*ast.Ident); !ok || pkg.Name != "fmt" {
+			if !isCall(call, "fmt", "Errorf") {
 				return true
 			}
 			calls++
@@ -69,4 +72,39 @@ func TestEveryErrorfWrapsASentinel(t *testing.T) {
 	if calls == 0 {
 		t.Fatal("no fmt.Errorf found; the guard reads nothing")
 	}
+}
+
+// moduleSources lists every non-test .go file of the module.
+func moduleSources(t *testing.T) []string {
+	t.Helper()
+	var files []string
+	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if path != "." && (d.Name() == "testdata" || strings.HasPrefix(d.Name(), ".")) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") {
+			files = append(files, path)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
+}
+
+// isCall reports whether call is pkg.name(...).
+func isCall(call *ast.CallExpr, pkg, name string) bool {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != name {
+		return false
+	}
+	id, ok := sel.X.(*ast.Ident)
+	return ok && id.Name == pkg
 }

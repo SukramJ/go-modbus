@@ -38,11 +38,12 @@ as a regular `go.mod` dependency.
 client.go               package modbus: Config, Client (Connect/Close/IsConnected/ReadHoldingRegisters/WriteSingleRegister), deadline hook
 client_test.go          client behaviour against modbustest.Server
 lifecycle_test.go       cancel / context deadline / Close / dial interleavings, forced through scriptedConn
-errwrap_test.go         standing guard: every fmt.Errorf in the module wraps an error (%w)
+errwrap_test.go         standing guard: every fmt.Errorf in the module wraps an error (%w), every errors.New is a package-level sentinel
 scriptedconn_test.go    in-memory net.Conn that pins the exact instant a read completes (cancel-hook races)
 protocol/mbap.go        MBAP header + FC03/FC06 PDU encode/decode, ExceptionError
 protocol/*_test.go      golden-frame tests and fuzz targets
 fuzz_test.go            client fuzz target against a hostile device (scriptedConn with a reply hook)
+fuzz_interrupt_test.go  client fuzz target: cancel / context deadline / Close at a chosen read, a queued caller
 protocol/testdata/      golden frames (generate_vectors.py, hand-packed) + cross_check.py against pymodbus (requirements.txt)
 modbustest/server.go    exported mock device: Server, Handler, FC03/FC06/Exception helpers
 modbustest/bank.go      Bank: simulated holding-register file (read-only addresses, read cap, write log, write hook)
@@ -58,12 +59,12 @@ All defined in the `Makefile` (`make help` lists them):
 ```sh
 make setup       # install pinned gofumpt/golangci-lint/govulncheck/goimports, git hooks
 make test        # go test -race -count=1 -timeout=$(TEST_TIMEOUT) ./... (120s, as in CI)
-make check       # vet + fmt-check + lint + test — the pre-commit/pre-push gate
+make check       # vet + fmt-check + lint + test — the local gate (no hook runs it; run it before you push)
 make fuzz-smoke  # 10 s per Fuzz target in ./protocol and the root (CI gate)
 make fuzz        # FUZZTIME (default 5m) per target
 make cover-check # per-package coverage gate (COVER_MIN, default 90; CI job cover)
 make vuln        # govulncheck (CI job vuln)
-make cross-check # golden frames against the pinned pymodbus (CI job cross-check)
+make cross-check # rerun the generator (no drift), then the golden frames against the pinned pymodbus (CI job cross-check)
 ```
 
 ## Code Conventions
@@ -71,7 +72,8 @@ make cross-check # golden frames against the pinned pymodbus (CI job cross-check
 - **Formatting**: `gofumpt` + `goimports -local sukramj.dev/go-modbus`.
 - **Logging**: `log/slog` only; the client logs connect/disconnect at info.
 - **Errors**: sentinel errors are wrapped, never compared with `==`;
-  every `fmt.Errorf` wraps with `%w` (`errwrap_test.go` enforces it);
+  every `fmt.Errorf` wraps with `%w` and every `errors.New` is a
+  package-level sentinel (`errwrap_test.go` enforces both);
   device exceptions surface as `*protocol.ExceptionError` (`errors.AsType`).
   A call ended by the caller wraps `context.Canceled` /
   `context.DeadlineExceeded`, one ended by `Close` wraps `ErrNotConnected`.

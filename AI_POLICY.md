@@ -25,7 +25,7 @@ contribution and carry full responsibility for it — including correctness, lic
 
 Contributions created autonomously by AI agents — pull requests or issues opened without a human
 having reviewed and understood the content — are not accepted and will be closed. This includes
-contributions that bypass or ignore the issue and pull request templates.
+contributions that leave out what a reviewer needs: what changed, why, and how it was tested.
 
 **Exception:** Deterministic automation configured by the maintainers (e.g. Dependabot,
 release workflows) is not an autonomous AI agent and is explicitly allowed.
@@ -66,7 +66,7 @@ and consider including your original text in a `<details>` block so reviewers ca
 Every contribution — human-written, AI-assisted, or anything in between — must pass the same
 gates: `make check` (which runs `go vet ./...`, a `gofumpt` formatting check,
 `golangci-lint run ./...`, and the race-detector test suite `go test -race ./...`), plus the
-fuzz-smoke and e2e jobs in CI. AI assistance does not lower the bar.
+cover, fuzz-smoke and cross-check jobs in CI. AI assistance does not lower the bar.
 
 ## How this project itself uses AI
 

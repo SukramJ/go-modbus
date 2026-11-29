@@ -5,10 +5,12 @@ package modbus
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"io"
 	"net"
 	"os"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -53,6 +55,33 @@ func TestReadHoldingRegistersHappy(t *testing.T) {
 	if len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
 		t.Fatalf("got %v, want %v", got, want)
 	}
+}
+
+// The largest legal read (125 registers, a 259-byte response frame) goes
+// through the client end to end.
+func TestReadHoldingRegistersLargestResponse(t *testing.T) {
+	want := make([]uint16, 125)
+	for i := range want {
+		want[i] = uint16(i * 0x0101) //nolint:gosec // i < 125
+	}
+	srv := modbustest.NewServer(t, func([]byte) ([]byte, *protocol.ExceptionError) {
+		return modbustest.FC03(want), nil
+	})
+	c := newTestClient(t, srv.Port())
+	ctx := context.Background()
+	if err := c.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got, err := c.ReadHoldingRegisters(ctx, 0, 125)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("reg[%d]: got 0x%04x, want 0x%04x", i, got[i], want[i])
+		}
+	}
+	requireConnectionInSync(t, c)
 }
 
 func TestWriteSingleRegisterHappy(t *testing.T) {
@@ -281,9 +310,7 @@ func TestAlreadyCancelledContextFailsFast(t *testing.T) {
 }
 
 func TestContextCancelInterruptsInflightIO(t *testing.T) {
-	srv := modbustest.NewServer(t, func([]byte) ([]byte, *protocol.ExceptionError) {
-		return modbustest.FC03([]uint16{0}), nil
-	}).WithDelay(2 * time.Second)
+	srv, received, _ := heldServer(t)
 
 	c := New(Config{
 		Host:    "127.0.0.1",
@@ -297,7 +324,7 @@ func TestContextCancelInterruptsInflightIO(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
-		time.Sleep(50 * time.Millisecond)
+		<-received // the read waits for the device
 		cancel()
 	}()
 	start := time.Now()
@@ -322,9 +349,9 @@ func TestContextCancelInterruptsInflightIO(t *testing.T) {
 func newScriptedClient(t *testing.T, conn net.Conn) *Client {
 	t.Helper()
 	c := New(Config{Host: "127.0.0.1", Port: 1, UnitID: testUnitID, Timeout: 5 * time.Second})
-	c.mu.Lock()
+	c.lockSlot()
 	c.setConnLocked(conn)
-	c.mu.Unlock()
+	c.unlockSlot()
 	t.Cleanup(func() { _ = c.Close() })
 	return c
 }
@@ -383,6 +410,8 @@ func TestDeadlineHookIgnoresCancelAfterDisarm(t *testing.T) {
 	h.disarm()
 
 	cancel()
+	// An absence is observed over a window: a slow machine makes this
+	// check weaker, never flaky (it cannot fail for a correct hook).
 	time.Sleep(50 * time.Millisecond)
 	if n := conn.forcedDeadlines(); n != 0 {
 		t.Fatalf("disarmed hook forced %d deadline(s) on the socket", n)
@@ -397,19 +426,38 @@ func TestDeadlineHookDisarmWaitsForRunningHook(t *testing.T) {
 	cancel()   // the hook may already be running
 	h.disarm() // must not return while it is mid-flight
 	before := conn.forcedDeadlines()
-	time.Sleep(50 * time.Millisecond)
+	time.Sleep(50 * time.Millisecond) // an absence window, as above
 	if after := conn.forcedDeadlines(); after != before {
 		t.Fatalf("hook touched the socket after disarm returned (%d → %d)", before, after)
 	}
 }
 
+// heldServer is a device that holds every FC03 answer until release is
+// released (or the test ends). received gets a value once a request has
+// arrived, i.e. once the client is waiting on the socket: tests interrupt
+// on that signal instead of sleeping.
+func heldServer(t *testing.T) (srv *modbustest.Server, received chan struct{}, release func()) {
+	t.Helper()
+	received = make(chan struct{}, 1)
+	held := make(chan struct{})
+	srv = modbustest.NewServer(t, func([]byte) ([]byte, *protocol.ExceptionError) {
+		select {
+		case received <- struct{}{}:
+		default:
+		}
+		<-held
+		return modbustest.FC03([]uint16{0}), nil
+	})
+	var once sync.Once
+	release = func() { once.Do(func() { close(held) }) }
+	t.Cleanup(release) // runs before the server's Close
+	return srv, received, release
+}
+
 // --- lock-free connection state ---------------------------------------------
 
 func TestIsConnectedDoesNotBlockOnInflightTransaction(t *testing.T) {
-	srv := modbustest.NewServer(t, func([]byte) ([]byte, *protocol.ExceptionError) {
-		return modbustest.FC03([]uint16{0}), nil
-	}).WithDelay(300 * time.Millisecond)
-
+	srv, received, release := heldServer(t)
 	c := New(Config{
 		Host:    "127.0.0.1",
 		Port:    srv.Port(),
@@ -426,7 +474,7 @@ func TestIsConnectedDoesNotBlockOnInflightTransaction(t *testing.T) {
 		_, err := c.ReadHoldingRegisters(context.Background(), 11000, 1)
 		done <- err
 	}()
-	time.Sleep(50 * time.Millisecond) // let the read take the transaction lock
+	<-received // the read holds the transaction slot and waits for the device
 
 	start := time.Now()
 	connected := c.IsConnected()
@@ -437,17 +485,16 @@ func TestIsConnectedDoesNotBlockOnInflightTransaction(t *testing.T) {
 	// Health checks call this on every tick — it must not queue
 	// behind a transaction that may run for Config.Timeout.
 	if elapsed > 50*time.Millisecond {
-		t.Fatalf("IsConnected blocked %s on the transaction lock", elapsed)
+		t.Fatalf("IsConnected blocked %s on the transaction slot", elapsed)
 	}
+	release()
 	if err := <-done; err != nil {
 		t.Fatalf("in-flight read: %v", err)
 	}
 }
 
 func TestCloseInterruptsInflightTransaction(t *testing.T) {
-	srv := modbustest.NewServer(t, func([]byte) ([]byte, *protocol.ExceptionError) {
-		return modbustest.FC03([]uint16{0}), nil
-	}).WithDelay(time.Second)
+	srv, received, _ := heldServer(t)
 
 	c := New(Config{
 		Host:    "127.0.0.1",
@@ -464,13 +511,13 @@ func TestCloseInterruptsInflightTransaction(t *testing.T) {
 		_, err := c.ReadHoldingRegisters(context.Background(), 11000, 1)
 		done <- err
 	}()
-	time.Sleep(50 * time.Millisecond) // let the read block on the socket
+	<-received // the read blocks on the socket
 
 	start := time.Now()
 	if err := c.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
-	if elapsed := time.Since(start); elapsed > 500*time.Millisecond {
+	if elapsed := time.Since(start); elapsed > lifecycleBound {
 		t.Fatalf("Close waited %s for the in-flight transaction", elapsed)
 	}
 	select {
@@ -478,7 +525,7 @@ func TestCloseInterruptsInflightTransaction(t *testing.T) {
 		if !errors.Is(err, ErrNotConnected) {
 			t.Fatalf("transaction interrupted by Close: want ErrNotConnected, got %v", err)
 		}
-	case <-time.After(500 * time.Millisecond):
+	case <-time.After(lifecycleBound):
 		t.Fatal("Close did not interrupt the in-flight transaction")
 	}
 	if c.IsConnected() {
@@ -498,10 +545,15 @@ func TestConnectionDropDuringResponse(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error on dropped connection")
 	}
+	// The device ended the call: an EOF on Linux and macOS, a reset on
+	// some platforms, but never a caller's class.
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrNotConnected) {
+		t.Fatalf("device drop misreported as the caller's: %v", err)
+	}
 	if !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
-		// Some platforms surface this as a generic read error; both are fine.
 		t.Logf("drop surfaced as %v (acceptable)", err)
 	}
+	requireNextCallNotConnected(t, c)
 }
 
 func TestWriteSingleEchoMismatch(t *testing.T) {
@@ -616,8 +668,8 @@ func TestTruncatedResponsePoisonsConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := c.ReadHoldingRegisters(context.Background(), 11000, 1)
-	if err == nil {
-		t.Fatal("expected error on truncated response")
+	if !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("truncated response: want io.ErrUnexpectedEOF, got %v", err)
 	}
 	requireNextCallNotConnected(t, c)
 }
@@ -697,9 +749,59 @@ func TestConcurrentReadsAreSerialised(t *testing.T) {
 			t.Fatalf("goroutine %d: %v", i, err)
 		}
 	}
-	// Only one transaction at a time should ever be on the wire,
-	// otherwise we'd risk corrupting the framing on a real device.
+	// A smoke test on a real socket: modbustest serves one connection
+	// strictly in sequence, so maxInflight cannot exceed 1 whatever the
+	// client does; a pipelining client fails here on ErrTIDMismatch.
+	// TestConcurrentCallsNeverPipeline checks the property itself.
 	if got := maxInflight.Load(); got != 1 {
 		t.Fatalf("transactions were not serialised: max in-flight = %d", got)
+	}
+}
+
+// Where pipelining is visible: on the client's side of the socket. A
+// request written before the previous response was read in full is a
+// second transaction on the wire.
+func TestConcurrentCallsNeverPipeline(t *testing.T) {
+	conn := newScriptedConn()
+	conn.setDelay(2 * time.Millisecond) // widen the window between write and read
+	var mu sync.Mutex
+	outstanding, maxOutstanding := 0, 0
+	conn.reply = func(req []byte) []byte {
+		mu.Lock()
+		outstanding++
+		maxOutstanding = max(maxOutstanding, outstanding)
+		mu.Unlock()
+		pdu := modbustest.FC03([]uint16{0xABCD})
+		frame := make([]byte, protocol.HeaderLen+len(pdu))
+		copy(frame[0:2], req[0:2])
+		binary.BigEndian.PutUint16(frame[4:6], uint16(len(pdu)+1)) //nolint:gosec // 4 bytes
+		frame[6] = req[6]
+		copy(frame[protocol.HeaderLen:], pdu)
+		return frame
+	}
+	conn.setAfterFinalRead(func() {
+		mu.Lock()
+		outstanding--
+		mu.Unlock()
+	})
+	c := newScriptedClient(t, conn)
+
+	const N = 8
+	errs := make(chan error, N)
+	for range N {
+		go func() {
+			_, err := c.ReadHoldingRegisters(context.Background(), 11000, 1)
+			errs <- err
+		}()
+	}
+	for range N {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if maxOutstanding != 1 {
+		t.Fatalf("a request was written before the previous response was read: %d outstanding", maxOutstanding)
 	}
 }

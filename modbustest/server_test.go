@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"os"
 	"strconv"
 	"testing"
 	"time"
@@ -77,5 +78,38 @@ func TestServerMutatorAndUnknownFunction(t *testing.T) {
 	}
 	if v, ok := bank.Get(1); ok {
 		t.Fatalf("undefined register reported %d", v)
+	}
+}
+
+// WithUnitID makes the server answer like a gateway in front of one
+// device: another unit gets exception 0x0B, a unit-0 (broadcast) request
+// is executed but not answered.
+func TestServerWithUnitID(t *testing.T) {
+	t.Parallel()
+	bank := modbustest.NewBank().Set(0, 1)
+	srv := modbustest.NewServer(t, bank.Handle).WithUnitID(7)
+
+	dialUnit := func(unit byte) *modbus.Client {
+		c := modbus.New(modbus.Config{Host: srv.Host(), Port: srv.Port(), UnitID: unit, Timeout: 200 * time.Millisecond})
+		if err := c.Connect(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = c.Close() })
+		return c
+	}
+	if regs, err := dialUnit(7).ReadHoldingRegisters(t.Context(), 0, 1); err != nil || regs[0] != 1 {
+		t.Fatalf("own unit: %v %v", regs, err)
+	}
+	_, err := dialUnit(8).ReadHoldingRegisters(t.Context(), 0, 1)
+	exc, ok := errors.AsType[*protocol.ExceptionError](err)
+	if !ok || exc.ExceptionCode != protocol.ExceptionGatewayTargetFailed {
+		t.Fatalf("other unit: got %v, want exception 0x0B", err)
+	}
+	err = dialUnit(0).WriteSingleRegister(t.Context(), 0, 9)
+	if !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("broadcast: want no answer (timeout), got %v", err)
+	}
+	if v, _ := bank.Get(0); v != 9 {
+		t.Fatalf("broadcast write not executed: register 0 = %d", v)
 	}
 }

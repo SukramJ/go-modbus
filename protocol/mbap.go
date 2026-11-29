@@ -10,7 +10,8 @@
 //
 // The encoders/decoders are pure functions that operate on byte slices;
 // I/O lives one layer up. The complete byte layout is validated against
-// pymodbus-generated fixtures in mbap_test.go.
+// hand-packed golden frames (testdata/), cross-checked against pymodbus,
+// in mbap_test.go.
 package protocol
 
 import (
@@ -34,7 +35,10 @@ const (
 	FCWriteSingleRegister  byte = 0x06
 )
 
-// Exception codes a device may return (spec §7).
+// Exception codes a device may return (spec §7). Modbus Application
+// Protocol v1.1b3 names 04 and 06 SERVER DEVICE FAILURE and SERVER DEVICE
+// BUSY; the identifiers keep the older "slave" wording, the messages use
+// the specification's.
 const (
 	ExceptionIllegalFunction        byte = 0x01
 	ExceptionIllegalDataAddress     byte = 0x02
@@ -66,7 +70,9 @@ var (
 	ErrAddressOutOfRange = errors.New("modbus/protocol: address range exceeds 65535")
 )
 
-// Header is the parsed MBAP fixed header.
+// Header is the parsed MBAP fixed header. Its Length is the PDU length,
+// not the MBAP length field: the field counts the unit-id byte too and is
+// Length()+1 (Modbus Messaging on TCP/IP §3.1.3).
 type Header struct {
 	TransactionID uint16
 	UnitID        byte
@@ -75,7 +81,9 @@ type Header struct {
 	pduLen uint16
 }
 
-// Length returns the PDU length the header advertises.
+// Length returns the PDU length the header advertises: the MBAP length
+// field minus one (the unit-id byte), i.e. the bytes that follow the
+// 7-byte header.
 func (h Header) Length() int { return int(h.pduLen) }
 
 // ExceptionError represents an exception PDU returned by the device.
@@ -100,11 +108,11 @@ func exceptionName(c byte) string {
 	case ExceptionIllegalDataValue:
 		return "illegal data value"
 	case ExceptionSlaveDeviceFailure:
-		return "slave device failure"
+		return "server device failure"
 	case ExceptionAcknowledge:
 		return "acknowledge"
 	case ExceptionSlaveDeviceBusy:
-		return "slave device busy"
+		return "server device busy"
 	case ExceptionMemoryParityError:
 		return "memory parity error"
 	case ExceptionGatewayPathUnavailable:

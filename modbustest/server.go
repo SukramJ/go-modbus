@@ -14,6 +14,7 @@ package modbustest
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"io"
 	"net"
 	"strconv"
@@ -52,6 +53,9 @@ type Server struct {
 	// with closeAfterReply simulates a peer dying mid-response.
 	mutate          func(frame []byte) []byte
 	closeAfterReply bool
+	// unit, when unitSet, is the only unit id answered (see WithUnitID).
+	unit    byte
+	unitSet bool
 
 	wg     sync.WaitGroup
 	mu     sync.Mutex
@@ -61,9 +65,15 @@ type Server struct {
 }
 
 // NewServer starts a server answering every request through h. The
-// server is closed via tb.Cleanup.
+// server is closed via tb.Cleanup. By default it answers every unit id;
+// see [Server.WithUnitID]. A nil h fails the test at once; a handler that
+// panics fails it through tb.Errorf and has its connection dropped.
 func NewServer(tb testing.TB, h Handler) *Server {
 	tb.Helper()
+	if h == nil {
+		tb.Fatalf("modbustest: NewServer with a nil handler")
+		return nil
+	}
 	var lc net.ListenConfig
 	l, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
 	if err != nil {
@@ -120,6 +130,19 @@ func (s *Server) WithMutator(fn func(frame []byte) []byte) *Server {
 	return s
 }
 
+// WithUnitID makes the server answer like a Modbus-TCP gateway in front
+// of the one device with unit id: a request for another unit gets
+// exception 0x0B (gateway target device failed to respond), and a request
+// for unit 0, the broadcast address (Modbus Messaging on TCP/IP
+// §4.4.1.2), is executed but never answered. Without it every unit id is
+// answered, broadcast included.
+func (s *Server) WithUnitID(unit byte) *Server {
+	s.cfgMu.Lock()
+	defer s.cfgMu.Unlock()
+	s.unit, s.unitSet = unit, true
+	return s
+}
+
 // WithCloseAfterReply drops the connection right after each response —
 // combined with a truncating mutator this leaves the client waiting for
 // bytes that never arrive.
@@ -159,7 +182,10 @@ func (s *Server) acceptLoop() {
 	for {
 		conn, err := s.listener.Accept()
 		if err != nil {
-			return // listener closed
+			if !errors.Is(err, net.ErrClosed) {
+				s.tb.Logf("modbustest: accept loop ended: %v", err)
+			}
+			return
 		}
 		s.mu.Lock()
 		if s.closed {
@@ -174,10 +200,32 @@ func (s *Server) acceptLoop() {
 	}
 }
 
-func (s *Server) knobs() (delay time.Duration, mutate func([]byte) []byte, closeAfter bool) {
+// knobs is a snapshot of the settings a test may change while serving.
+type knobs struct {
+	delay      time.Duration
+	mutate     func([]byte) []byte
+	closeAfter bool
+	unit       byte
+	unitSet    bool
+}
+
+func (s *Server) knobs() knobs {
 	s.cfgMu.Lock()
 	defer s.cfgMu.Unlock()
-	return s.delay, s.mutate, s.closeAfterReply
+	return knobs{s.delay, s.mutate, s.closeAfterReply, s.unit, s.unitSet}
+}
+
+// handle runs the handler; a panic fails the consumer's test instead of
+// the whole test binary, and ok reports that the handler returned.
+func (s *Server) handle(req []byte) (pdu []byte, exc *protocol.ExceptionError, ok bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			s.tb.Errorf("modbustest: handler panicked on request % x: %v", req, r)
+			ok = false
+		}
+	}()
+	pdu, exc = s.handler(req)
+	return pdu, exc, true
 }
 
 func (s *Server) serve(conn net.Conn) {
@@ -206,9 +254,9 @@ func (s *Server) serve(conn net.Conn) {
 		s.mu.Lock()
 		s.count++
 		s.mu.Unlock()
-		delay, mutate, closeAfter := s.knobs()
-		if delay > 0 {
-			timer := time.NewTimer(delay)
+		k := s.knobs()
+		if k.delay > 0 {
+			timer := time.NewTimer(k.delay)
 			select {
 			case <-timer.C:
 			case <-s.done:
@@ -216,7 +264,23 @@ func (s *Server) serve(conn net.Conn) {
 				return
 			}
 		}
-		pdu, exc := s.handler(req)
+		var pdu []byte
+		var exc *protocol.ExceptionError
+		switch {
+		case k.unitSet && h.UnitID == 0:
+			// Broadcast: executed, never answered.
+			if _, _, ok := s.handle(req); !ok {
+				return
+			}
+			continue
+		case k.unitSet && h.UnitID != k.unit:
+			exc = Exception(protocol.ExceptionGatewayTargetFailed)
+		default:
+			var ok bool
+			if pdu, exc, ok = s.handle(req); !ok {
+				return
+			}
+		}
 		if pdu == nil && exc == nil {
 			// Handler signalled "drop the connection mid-request".
 			return
@@ -232,13 +296,13 @@ func (s *Server) serve(conn net.Conn) {
 			s.tb.Errorf("modbustest: handler returned an unencodable %d-byte PDU: %v", len(respPDU), err)
 			return
 		}
-		if mutate != nil {
-			out = mutate(out)
+		if k.mutate != nil {
+			out = k.mutate(out)
 		}
 		if _, err := conn.Write(out); err != nil {
 			return
 		}
-		if closeAfter {
+		if k.closeAfter {
 			return
 		}
 	}

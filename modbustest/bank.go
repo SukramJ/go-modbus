@@ -22,8 +22,8 @@ type Bank struct {
 	writes []Write
 	// readOnly addresses refuse FC06 with ILLEGAL DATA ADDRESS.
 	readOnly map[uint16]bool
-	// maxRead caps the FC03 quantity a single request may ask for; zero
-	// means the protocol limit. Devices such as the KEBA P40 answer at
+	// maxRead caps the FC03 quantity a single request may ask for below
+	// the protocol limit of 125, which always applies. Devices such as the KEBA P40 answer at
 	// most two words per request.
 	maxRead int
 	// onWrite, when set, runs (outside the lock) after a write was
@@ -78,7 +78,8 @@ func (b *Bank) ReadOnly(addresses ...uint16) *Bank {
 	return b
 }
 
-// MaxRead caps the FC03 quantity per request; a larger request answers
+// MaxRead caps the FC03 quantity per request below the protocol limit
+// of 125 (which applies without a cap too); a larger request answers
 // ILLEGAL DATA VALUE.
 func (b *Bank) MaxRead(n int) *Bank {
 	b.mu.Lock()
@@ -102,27 +103,36 @@ func (b *Bank) Writes() []Write {
 	return append([]Write(nil), b.writes...)
 }
 
-// Handle implements [Handler].
+// Handle implements [Handler]. As a device does (Modbus Application
+// Protocol §6), it checks the function code first, then the request's
+// length and quantity, then the addresses.
 func (b *Bank) Handle(req []byte) ([]byte, *protocol.ExceptionError) {
+	if len(req) == 0 {
+		return nil, Exception(protocol.ExceptionIllegalFunction)
+	}
+	switch req[0] {
+	case protocol.FCReadHoldingRegisters, protocol.FCWriteSingleRegister:
+	default:
+		return nil, Exception(protocol.ExceptionIllegalFunction)
+	}
 	if len(req) != 5 {
 		return nil, Exception(protocol.ExceptionIllegalDataValue)
 	}
 	address := binary.BigEndian.Uint16(req[1:3])
 	arg := binary.BigEndian.Uint16(req[3:5])
-	switch req[0] {
-	case protocol.FCReadHoldingRegisters:
+	if req[0] == protocol.FCReadHoldingRegisters {
 		return b.read(address, arg)
-	case protocol.FCWriteSingleRegister:
-		return b.write(address, arg)
-	default:
-		return nil, Exception(protocol.ExceptionIllegalFunction)
 	}
+	return b.write(address, arg)
 }
+
+// maxReadQuantity is the FC03 quantity limit (AP §6.3: 1..0x7D).
+const maxReadQuantity = 125
 
 func (b *Bank) read(address, count uint16) ([]byte, *protocol.ExceptionError) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if count == 0 || (b.maxRead > 0 && int(count) > b.maxRead) {
+	if count == 0 || count > maxReadQuantity || (b.maxRead > 0 && int(count) > b.maxRead) {
 		return nil, Exception(protocol.ExceptionIllegalDataValue)
 	}
 	// Spec §6.3: a range past register 65535 is an illegal address; it

@@ -23,7 +23,7 @@ Zero third-party dependencies, including in tests.
 | Package | |
 | --- | --- |
 | `modbus` (root) | `Client` — `Connect`, `Close`, `IsConnected`, `ReadHoldingRegisters`, `WriteSingleRegister` |
-| `protocol` | the MBAP/PDU codec: pure functions over byte slices, fuzzed, and anchored byte-for-byte to pymodbus-generated golden frames |
+| `protocol` | the MBAP/PDU codec: pure functions over byte slices, fuzzed, and anchored byte-for-byte to hand-packed golden frames that are cross-checked against pymodbus |
 | `modbustest` | an in-process mock device for tests (`Server`, `Bank`), in the spirit of `net/http/httptest` |
 
 ## Usage
@@ -41,8 +41,12 @@ if err := c.Connect(ctx); err != nil {
 defer c.Close()
 
 regs, err := c.ReadHoldingRegisters(ctx, 1000, 2) // one UINT32
-if exc, ok := errors.AsType[*protocol.ExceptionError](err); ok {
-    // the device answered with a Modbus exception
+if err != nil {
+    if exc, ok := errors.AsType[*protocol.ExceptionError](err); ok {
+        // the device answered with a Modbus exception; the connection is fine
+        _ = exc.ExceptionCode
+    }
+    return err
 }
 value := uint32(regs[0])<<16 | uint32(regs[1])
 
@@ -52,14 +56,18 @@ err = c.WriteSingleRegister(ctx, 5004, 16000) // echo is verified
 Behaviour worth knowing:
 
 - **Timeouts** — every round-trip is bounded by the tighter of the
-  context deadline and `Config.Timeout` (default 5 s). A device that
-  misses `Config.Timeout` yields an error matching `os.ErrDeadlineExceeded`.
+  context deadline and `Config.Timeout` (default 5 s), and so is the
+  dial in `Connect`. A device that misses `Config.Timeout` yields an
+  error matching `os.ErrDeadlineExceeded` only; a context deadline yields
+  `context.DeadlineExceeded`.
 - **Cancellation** — cancelling the context aborts a transaction that is
   parked in socket I/O immediately (a forced deadline), not after the
   timeout, and the error matches `context.Canceled` (an expired context
   deadline: `context.DeadlineExceeded`). `Close` closes the socket under
   a transaction in flight, which then reports `ErrNotConnected`; `Close`
-  never waits for the device or for a running `Connect`.
+  never waits for the device or for a running `Connect`. Calls are
+  serialised; a call waiting for another caller's transaction gives up as
+  soon as its own context ends.
 - **Consistency checks** — a mismatched protocol id, transaction id, unit
   id, length, register count or FC03/FC06 echo is an error, each with a
   sentinel (`errors.Is`). Errors in the MBAP header and I/O errors poison
@@ -95,21 +103,24 @@ bank.Writes() // every FC06 the device accepted, in order
 
 `Server` also takes a hand-written `Handler` and offers fault injection:
 `WithDelay`, `WithMutator` (rewrite the response frame — wrong ids,
-truncation) and `WithCloseAfterReply`.
+truncation), `WithCloseAfterReply` and `WithUnitID` (answer like a
+gateway in front of one device: exception 0x0B for another unit, no
+answer to a unit-0 broadcast).
 
 ## Development
 
 ```sh
 make setup       # install pinned tooling + git hooks
-make check       # vet + fmt-check + lint + test (the pre-push gate)
+make check       # vet + fmt-check + lint + test (the local gate; run it before you push)
 make fuzz-smoke  # 10 s per fuzz target (codec and client)
 make cover-check # per-package coverage floor (90 %)
 ```
 
 `protocol/testdata/` holds golden MBAP frames, packed by hand
 (`generate_vectors.py`) and checked byte for byte against pymodbus'
-encoder (`cross_check.py`). `make cross-check` runs the check in a
-throwaway virtual environment with the pinned pymodbus
+encoder (`cross_check.py`). `make cross-check` first reruns the generator
+in place and fails if a frame changed or is not committed, then runs the
+check in a throwaway virtual environment with the pinned pymodbus
 (`protocol/testdata/requirements.txt`); run it with every codec change.
 
 ## Security

@@ -61,14 +61,67 @@ func TestEncodeFC03Request(t *testing.T) {
 }
 
 func TestEncodeFC06Request(t *testing.T) {
-	pdu := EncodeWriteSingleRegister(52000, 1)
-	frame, err := EncodeFrame(0x0010, 0xF7, pdu)
-	if err != nil {
-		t.Fatalf("encode frame: %v", err)
+	cases := []struct {
+		tid       uint16
+		addr, val uint16
+		fix       string
+	}{
+		{0x0010, 52000, 1, "fc06_req__addr52000_val0001_tid0010_uidf7"},
+		{0x0011, 0xFFFF, 0xFFFF, "fc06_req__addr65535_valffff_tid0011_uidf7"},
 	}
-	want := loadFixture(t, "fc06_req__addr52000_val0001_tid0010_uidf7")
-	if !bytes.Equal(frame, want) {
-		t.Fatalf("wire mismatch\n got: % x\nwant: % x", frame, want)
+	for _, tc := range cases {
+		frame, err := EncodeFrame(tc.tid, 0xF7, EncodeWriteSingleRegister(tc.addr, tc.val))
+		if err != nil {
+			t.Fatalf("encode frame: %v", err)
+		}
+		want := loadFixture(t, tc.fix)
+		if !bytes.Equal(frame, want) {
+			t.Fatalf("%s: wire mismatch\n got: % x\nwant: % x", tc.fix, frame, want)
+		}
+	}
+}
+
+// maxRegs are the registers of the largest legal FC03 response golden
+// frame (the same values as generate_vectors.py's MAX_REGS).
+func maxRegs() []uint16 {
+	regs := make([]uint16, maxReadCount)
+	for i := range regs {
+		regs[i] = uint16(i * 0x0101) //nolint:gosec // i < 125
+	}
+	return regs
+}
+
+// The largest legal FC03 response sits next to the MaxPDULen bound: PDU
+// 252 bytes, MBAP length field 253, frame 259 bytes.
+func TestLargestFC03ResponseFrame(t *testing.T) {
+	frame := loadFixture(t, "fc03_resp_addr00000_count125_tid0004_uidf7")
+	if len(frame) != HeaderLen+2+2*maxReadCount || frame[4] != 0 || frame[5] != 253 {
+		t.Fatalf("golden frame shape: %d bytes, length field %d", len(frame), int(frame[4])<<8|int(frame[5]))
+	}
+	h, err := DecodeHeader(frame)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.Length() != 252 || h.TransactionID != 0x0004 || h.UnitID != 0xF7 {
+		t.Fatalf("unexpected header: %+v len=%d", h, h.Length())
+	}
+	pdu := frame[HeaderLen:]
+	regs, err := DecodeReadHoldingResponse(pdu)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := maxRegs()
+	if len(regs) != len(want) {
+		t.Fatalf("len: got %d, want %d", len(regs), len(want))
+	}
+	for i := range regs {
+		if regs[i] != want[i] {
+			t.Fatalf("reg[%d]: got 0x%04x, want 0x%04x", i, regs[i], want[i])
+		}
+	}
+	again, err := EncodeFrame(0x0004, 0xF7, pdu)
+	if err != nil || !bytes.Equal(again, frame) {
+		t.Fatalf("re-encode: %v\n got: % x\nwant: % x", err, again, frame)
 	}
 }
 
@@ -192,17 +245,26 @@ func TestDecodeFC03Response(t *testing.T) {
 }
 
 func TestDecodeFC06Response(t *testing.T) {
-	frame := loadFixture(t, "fc06_resp_addr52000_val0001_tid0010_uidf7")
-	h, err := DecodeHeader(frame)
-	if err != nil {
-		t.Fatal(err)
+	cases := []struct {
+		fix       string
+		addr, val uint16
+	}{
+		{"fc06_resp_addr52000_val0001_tid0010_uidf7", 52000, 1},
+		{"fc06_resp_addr65535_valffff_tid0011_uidf7", 0xFFFF, 0xFFFF},
 	}
-	addr, val, err := DecodeWriteSingleResponse(frame[HeaderLen : HeaderLen+h.Length()])
-	if err != nil {
-		t.Fatal(err)
-	}
-	if addr != 52000 || val != 1 {
-		t.Fatalf("got addr=%d val=%d, want 52000/1", addr, val)
+	for _, tc := range cases {
+		frame := loadFixture(t, tc.fix)
+		h, err := DecodeHeader(frame)
+		if err != nil {
+			t.Fatal(err)
+		}
+		addr, val, err := DecodeWriteSingleResponse(frame[HeaderLen : HeaderLen+h.Length()])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if addr != tc.addr || val != tc.val {
+			t.Fatalf("%s: got addr=%d val=%d, want %d/%d", tc.fix, addr, val, tc.addr, tc.val)
+		}
 	}
 }
 
@@ -215,6 +277,11 @@ func TestDecodeFC03Exception(t *testing.T) {
 		{"fc03_exc__code2_illegal_addr_tid0005_uidf7", ExceptionIllegalDataAddress},
 		{"fc03_exc__code3_illegal_value_tid0005_uidf7", ExceptionIllegalDataValue},
 		{"fc03_exc__code4_slave_failure_tid0005_uidf7", ExceptionSlaveDeviceFailure},
+		{"fc03_exc__code5_acknowledge_tid0005_uidf7", ExceptionAcknowledge},
+		{"fc03_exc__code6_server_busy_tid0005_uidf7", ExceptionSlaveDeviceBusy},
+		{"fc03_exc__code8_memory_parity_tid0005_uidf7", ExceptionMemoryParityError},
+		{"fc03_exc__code10_gateway_path_tid0005_uidf7", ExceptionGatewayPathUnavailable},
+		{"fc03_exc__code11_gateway_target_tid0005_uidf7", ExceptionGatewayTargetFailed},
 	}
 	for _, tc := range cases {
 		t.Run(tc.fix, func(t *testing.T) {
@@ -324,9 +391,9 @@ func TestExceptionErrorMessages(t *testing.T) {
 		{ExceptionIllegalFunction, "illegal function"},
 		{ExceptionIllegalDataAddress, "illegal data address"},
 		{ExceptionIllegalDataValue, "illegal data value"},
-		{ExceptionSlaveDeviceFailure, "slave device failure"},
+		{ExceptionSlaveDeviceFailure, "server device failure"},
 		{ExceptionAcknowledge, "acknowledge"},
-		{ExceptionSlaveDeviceBusy, "slave device busy"},
+		{ExceptionSlaveDeviceBusy, "server device busy"},
 		{ExceptionMemoryParityError, "memory parity error"},
 		{ExceptionGatewayPathUnavailable, "gateway path unavailable"},
 		{ExceptionGatewayTargetFailed, "gateway target failed to respond"},
