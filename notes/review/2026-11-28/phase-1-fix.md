@@ -120,6 +120,12 @@ v0.12.0; every Go run `GOMAXPROCS=2`, `-p 2`.
 | `make fuzz-smoke` (`GOFLAGS=-parallel=2`) | 0 | `./protocol` 4 targets, root 2 targets, 10 s each |
 | `make cross-check` | 0 | generator in place without drift; 21/21 golden frames match pymodbus 3.13.1 (rerun after `cd57cc4`) |
 
+## After the pre-merge read
+
+| ID | Disposition | Guard |
+| --- | --- | --- |
+| MB-P1-err-150 (note, pre-merge read) | fixed by the coordinator: a `Connect` that gives up waiting for the slot wraps the context error once ("modbus:" once) | `TestConnectContextEndsWhileWaitingForSlot` counts the prefix (red before) |
+
 ## Not done here
 
 - The workflow changes run only on GitHub; they were YAML-parsed, not
