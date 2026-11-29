@@ -60,6 +60,11 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   *Migration:* none for a working configuration; a caller that relied on
   `Connect` failing at the dial for such values now gets the error
   earlier.
+- A call waiting for another caller's transaction honours its own
+  context: it returns an error matching `context.Canceled` or
+  `context.DeadlineExceeded` as soon as its context ends, instead of once
+  the transaction ahead of it is done. `Connect` on a connected client
+  returns at once, also while a transaction is on the wire.
 
 ## [0.2.0] - 2026-11-26
 

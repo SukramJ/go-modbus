@@ -322,9 +322,9 @@ func TestContextCancelInterruptsInflightIO(t *testing.T) {
 func newScriptedClient(t *testing.T, conn net.Conn) *Client {
 	t.Helper()
 	c := New(Config{Host: "127.0.0.1", Port: 1, UnitID: testUnitID, Timeout: 5 * time.Second})
-	c.mu.Lock()
+	c.lockSlot()
 	c.setConnLocked(conn)
-	c.mu.Unlock()
+	c.unlockSlot()
 	t.Cleanup(func() { _ = c.Close() })
 	return c
 }

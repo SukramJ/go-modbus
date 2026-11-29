@@ -80,30 +80,36 @@ type Config struct {
 
 // Client is a Modbus-TCP transport. The zero value is unusable — call
 // [New]. Connect and Close are idempotent guards; the underlying
-// connection is the only mutable state and is protected by `mu`.
+// connection is the only mutable state and is protected by `slot`.
 //
 // Concurrent callers of ReadHoldingRegisters / WriteSingleRegister are
 // serialised on the wire — single-slot Modbus stacks (inverter gateways,
-// wallboxes) do not tolerate pipelined transactions.
+// wallboxes) do not tolerate pipelined transactions. A call waiting for
+// its turn gives up as soon as its own context ends.
 type Client struct {
 	cfg    Config
 	logger *slog.Logger
 	addr   string
 
-	// mu serialises transactions and guards conn. It is never held across
-	// a dial, and Close takes it only after it has closed the socket, so
-	// neither waits for the device.
-	mu      sync.Mutex
+	// slot is a one-place semaphore that serialises transactions and
+	// guards conn. A transaction waits for it together with its context,
+	// so a queued call leaves when its context ends instead of waiting for
+	// the call on the wire. It is never held across a dial; Connect's
+	// "already connected" check reads the lock-free view; Close takes the
+	// slot only after it has closed the socket. None of them waits for the
+	// device.
+	slot    chan struct{}
 	conn    *net.Conn     // the installed connection; live while active == conn
 	nextTID atomic.Uint32 // logical uint16 — see nextTransactionID
 
-	// active is the lock-free view of conn for the two callers that must
-	// never queue behind a wire transaction: IsConnected (health checks
-	// and status polling of the caller) and Close (shutdown). do holds mu
-	// for a full round-trip — up to [Config.Timeout], which operators may
-	// raise to minutes. Whoever swaps active away from a connection owns
-	// closing it, so Close and poisonLocked never close one twice; a conn
-	// that active no longer points to was retired by Close.
+	// active is the lock-free view of conn for the callers that must never
+	// queue behind a wire transaction: IsConnected (health checks and
+	// status polling of the caller), Connect's "already connected" check
+	// and Close (shutdown). do holds the slot for a full round-trip — up
+	// to [Config.Timeout], which operators may raise to minutes. Whoever
+	// swaps active away from a connection owns closing it, so Close and
+	// poisonLocked never close one twice; a conn that active no longer
+	// points to was retired by Close.
 	active atomic.Pointer[net.Conn]
 
 	// epoch is cancelled by Close, which then starts a new one: a dial
@@ -132,6 +138,7 @@ func New(cfg Config) *Client {
 		logger: cfg.Logger,
 		addr:   net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)),
 		dial:   dialer.DialContext,
+		slot:   make(chan struct{}, 1),
 	}
 	c.epoch, c.epochCancel = context.WithCancel(context.Background())
 	return c
@@ -147,10 +154,7 @@ func (c *Client) Connect(ctx context.Context) error {
 	if err := c.validate(); err != nil {
 		return err
 	}
-	c.mu.Lock()
-	live := c.liveLocked() != nil
-	c.mu.Unlock()
-	if live {
+	if c.active.Load() != nil {
 		return nil
 	}
 
@@ -173,9 +177,12 @@ func (c *Client) Connect(ctx context.Context) error {
 		return fmt.Errorf("modbus: dial %s: %w", c.addr, err)
 	}
 
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	// Re-checked under mu: Close cancels the epoch before it retires the
+	if err := c.acquireSlot(ctx); err != nil {
+		_ = conn.Close()
+		return fmt.Errorf("modbus: dial %s: %w", c.addr, err)
+	}
+	defer c.unlockSlot()
+	// Re-checked holding the slot: Close cancels the epoch before it retires the
 	// installed socket, so either it sees this one or this sees its cancel.
 	if epoch.Err() != nil {
 		_ = conn.Close()
@@ -222,10 +229,34 @@ func (c *Client) Close() error {
 		err = (*p).Close()
 		c.logger.Info("modbus.disconnected", slog.String("addr", c.addr))
 	}
-	c.mu.Lock()
+	c.lockSlot()
 	c.liveLocked() // drops the retired conn
-	c.mu.Unlock()
+	c.unlockSlot()
 	return err
+}
+
+// lockSlot takes the transaction slot unconditionally (Close, tests).
+func (c *Client) lockSlot() { c.slot <- struct{}{} }
+
+// unlockSlot releases the transaction slot.
+func (c *Client) unlockSlot() { <-c.slot }
+
+// acquireSlot takes the transaction slot or gives up when ctx ends first,
+// with an error wrapping ctx's error. A free slot is always taken, so an
+// uncontended call behaves exactly as before; a slot that frees up just as
+// ctx ends may be taken too, and the caller checks ctx afterwards.
+func (c *Client) acquireSlot(ctx context.Context) error {
+	select {
+	case c.slot <- struct{}{}:
+		return nil
+	default:
+	}
+	select {
+	case c.slot <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("modbus: %w", ctx.Err())
+	}
 }
 
 // IsConnected reports whether the client currently holds a TCP socket.
@@ -239,7 +270,7 @@ func (c *Client) IsConnected() bool {
 }
 
 // setConnLocked installs conn and publishes it to the lock-free view.
-// Caller must hold c.mu.
+// Caller must hold the slot.
 func (c *Client) setConnLocked(conn net.Conn) {
 	p := &conn
 	c.conn = p
@@ -248,7 +279,7 @@ func (c *Client) setConnLocked(conn net.Conn) {
 
 // liveLocked returns the installed connection, or nil when there is none
 // or Close has retired it (Close already closed it; it is forgotten
-// here). Caller must hold c.mu.
+// here). Caller must hold the slot.
 func (c *Client) liveLocked() net.Conn {
 	if c.conn != nil && c.active.Load() != c.conn {
 		c.conn = nil
@@ -311,20 +342,22 @@ func (c *Client) WriteSingleRegister(ctx context.Context, address, value uint16)
 	return nil
 }
 
-// do runs one MBAP request → response round-trip under the connection
-// lock. On any I/O or framing error the socket is torn down so the
+// do runs one MBAP request → response round-trip holding the transaction
+// slot. On any I/O or framing error the socket is torn down so the
 // caller observes a clean "not connected" state on the next call;
 // reconnect is the caller's responsibility.
 func (c *Client) do(ctx context.Context, pdu []byte) ([]byte, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	if err := c.acquireSlot(ctx); err != nil {
+		return nil, err
+	}
+	defer c.unlockSlot()
 	conn := c.liveLocked()
 	if conn == nil {
 		return nil, ErrNotConnected
 	}
-	// Fail fast on an already-cancelled context so calls queued on c.mu
-	// (and subsequent clusters of a group read) abort immediately on
-	// shutdown instead of each running a full wire transaction.
+	// Fail fast on a context that ended while the slot was taken, so
+	// subsequent clusters of a group read abort immediately on shutdown
+	// instead of each running a full wire transaction.
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("modbus: %w", err)
 	}
@@ -347,9 +380,9 @@ func (c *Client) do(ctx context.Context, pdu []byte) ([]byte, error) {
 	// hook a blocked Write/ReadFull would run until now+Timeout after
 	// SIGTERM. Forcing an immediate deadline surfaces a timeout error that
 	// takes the failLocked path. The hook captures the conn value — not
-	// the c.conn field, which is nilled under mu by poisonLocked — and is
+	// the c.conn field, which is nilled holding the slot by poisonLocked — and is
 	// armed after the SetDeadline above so a cancellation firing in
-	// between cannot be overwritten. disarm runs before mu is released
+	// between cannot be overwritten. disarm runs before the slot is released
 	// (defers unwind LIFO), so the hook can never reach the transaction
 	// of the next caller.
 	hook := armDeadlineHook(ctx, conn)
@@ -391,7 +424,7 @@ func (c *Client) do(ctx context.Context, pdu []byte) ([]byte, error) {
 // timeout). The I/O error stays wrapped in every case. ctxBound reports
 // that the context's deadline, not Timeout, was the socket deadline: a
 // socket can expire a hair before the context's own timer marks it done.
-// Caller must hold c.mu.
+// Caller must hold the slot.
 func (c *Client) failLocked(ctx context.Context, ctxBound bool, op string, err error) error {
 	retired := c.active.Load() != c.conn
 	c.poisonLocked()
@@ -413,7 +446,7 @@ func (c *Client) failLocked(ctx context.Context, ctxBound bool, op string, err e
 // context.AfterFunc's own stop is not enough: it reports that the hook
 // had already started but does not wait for it. A cancellation arriving
 // at the very tail of a transaction could therefore expire the deadline
-// after do() had released mu — killing the unrelated next transaction of
+// after do() had released the slot — killing the unrelated next transaction of
 // another caller on the same socket.
 type deadlineHook struct {
 	mu   sync.Mutex
@@ -457,7 +490,7 @@ func (c *Client) effectiveDeadline(ctx context.Context) (time.Time, bool) {
 
 // poisonLocked drops the current connection so the next call surfaces
 // ErrNotConnected instead of attempting another I/O on a half-broken
-// socket. Caller must hold c.mu.
+// socket. Caller must hold the slot.
 func (c *Client) poisonLocked() {
 	if c.conn != nil && c.active.CompareAndSwap(c.conn, nil) {
 		_ = (*c.conn).Close()

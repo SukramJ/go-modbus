@@ -116,9 +116,9 @@ func FuzzClientHostileDevice(f *testing.F) {
 			Host: "127.0.0.1", Port: 1, UnitID: testUnitID,
 			Timeout: time.Second, Logger: slog.New(slog.DiscardHandler),
 		})
-		c.mu.Lock()
+		c.lockSlot()
 		c.setConnLocked(conn)
-		c.mu.Unlock()
+		c.unlockSlot()
 		defer func() { _ = c.Close() }()
 
 		isRead := op&1 == 0

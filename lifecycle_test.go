@@ -322,3 +322,61 @@ func TestWriteFailurePoisons(t *testing.T) {
 	}
 	requireNextCallNotConnected(t, c)
 }
+
+// A call waiting for the transaction slot honours its own context: it does
+// not wait for the call ahead of it to finish.
+func TestQueuedCallHonoursItsContext(t *testing.T) {
+	conn := newScriptedConn()
+	c := newScriptedClient(t, conn)
+	done := parkedRead(context.Background(), t, c, conn) // the device holds its answer
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err := c.ReadHoldingRegisters(ctx, 11000, 1)
+	if d := time.Since(start); d > lifecycleBound {
+		t.Fatalf("queued call with a 100 ms deadline returned after %s (err=%v)", d, err)
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("queued call: want context.DeadlineExceeded, got %v", err)
+	}
+
+	// A cancelled queued call reports its cancel and leaves the call on the
+	// wire untouched.
+	cctx, ccancel := context.WithCancel(context.Background())
+	queued := make(chan error, 1)
+	go func() {
+		_, err := c.ReadHoldingRegisters(cctx, 11000, 1)
+		queued <- err
+	}()
+	ccancel()
+	if err := result(t, queued); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled queued call: want context.Canceled, got %v", err)
+	}
+	if !c.IsConnected() {
+		t.Fatal("a queued call that never reached the wire poisoned the connection")
+	}
+	_ = c.Close()
+	<-done
+}
+
+// Connect on a connected client returns at once, even while a transaction
+// holds the slot.
+func TestConnectDoesNotWaitForTransaction(t *testing.T) {
+	conn := newScriptedConn()
+	c := newScriptedClient(t, conn)
+	done := parkedRead(context.Background(), t, c, conn)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	err := c.Connect(ctx)
+	if d := time.Since(start); d > lifecycleBound {
+		t.Fatalf("Connect on a connected client waited %s behind a transaction (err=%v)", d, err)
+	}
+	if err != nil {
+		t.Fatalf("Connect on a connected client: %v", err)
+	}
+	_ = c.Close()
+	<-done
+}
