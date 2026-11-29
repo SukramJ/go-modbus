@@ -55,6 +55,33 @@ func TestReadHoldingRegistersHappy(t *testing.T) {
 	}
 }
 
+// The largest legal read (125 registers, a 259-byte response frame) goes
+// through the client end to end.
+func TestReadHoldingRegistersLargestResponse(t *testing.T) {
+	want := make([]uint16, 125)
+	for i := range want {
+		want[i] = uint16(i * 0x0101) //nolint:gosec // i < 125
+	}
+	srv := modbustest.NewServer(t, func([]byte) ([]byte, *protocol.ExceptionError) {
+		return modbustest.FC03(want), nil
+	})
+	c := newTestClient(t, srv.Port())
+	ctx := context.Background()
+	if err := c.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got, err := c.ReadHoldingRegisters(ctx, 0, 125)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("reg[%d]: got 0x%04x, want 0x%04x", i, got[i], want[i])
+		}
+	}
+	requireConnectionInSync(t, c)
+}
+
 func TestWriteSingleRegisterHappy(t *testing.T) {
 	srv := modbustest.NewServer(t, func(req []byte) ([]byte, *protocol.ExceptionError) {
 		// Echo what the client sent, per FC06 spec.

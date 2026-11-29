@@ -27,7 +27,14 @@ characters and followed by `_`):
 <addr> and <n> are decimal (addr zero-padded to five digits), <v>, <tid>
 and <uid> hexadecimal (four, four and two digits); <label> names the
 exception code (illegal_function, illegal_addr, illegal_value,
-slave_failure). Each file holds the raw MBAP frame: header (7 bytes) + PDU.
+slave_failure, ...), and <c> is decimal. Each file holds the raw MBAP
+frame: header (7 bytes) + PDU.
+
+Besides representative traffic the set pins the codec's limits: the
+largest legal FC03 response (125 registers: PDU 252 bytes, MBAP length
+253, frame 259 bytes; the FC03/FC06 PDUs never reach MBAP length 254),
+every exception code of AP §7 a device or gateway sends, and FC06 at
+register and value 0xFFFF.
 """
 
 from __future__ import annotations
@@ -36,6 +43,15 @@ import struct
 from pathlib import Path
 
 OUT = Path(__file__).parent
+
+# The largest legal FC03 response (AP §6.3: quantity 1..125); the same
+# values are in cross_check.py and protocol/mbap_test.go.
+MAX_REGS = [(i * 0x0101) & 0xFFFF for i in range(125)]
+
+# Exception codes beyond 01..04 (AP §7); 0A/0B are what a client behind a
+# gateway sees.
+MORE_EXCEPTIONS = [(5, "acknowledge"), (6, "server_busy"), (8, "memory_parity"),
+                   (10, "gateway_path"), (11, "gateway_target")]
 
 
 def mbap(tid: int, uid: int, pdu: bytes) -> bytes:
@@ -109,10 +125,20 @@ def main() -> None:
         # 8 registers = STR "M-TEC-SN" UTF-8 big-endian
         mbap(0x0001, 0xF7, fc03_response([0x4D2D, 0x5445, 0x432D, 0x534E, 0x0000, 0x0000, 0x0000, 0x0000])),
     )
+    # Max count: the largest legal response, next to the MaxPDULen bound
+    write_vector(
+        "fc03_resp_addr00000_count125_tid0004_uidf7",
+        mbap(0x0004, 0xF7, fc03_response(MAX_REGS)),
+    )
 
     # FC03 exception responses — codes 1..4 cover what real devices return
     for code, label in [(1, "illegal_function"), (2, "illegal_addr"),
                         (3, "illegal_value"), (4, "slave_failure")]:
+        write_vector(
+            f"fc03_exc__code{code}_{label}_tid0005_uidf7",
+            mbap(0x0005, 0xF7, exception(0x03, code)),
+        )
+    for code, label in MORE_EXCEPTIONS:
         write_vector(
             f"fc03_exc__code{code}_{label}_tid0005_uidf7",
             mbap(0x0005, 0xF7, exception(0x03, code)),
@@ -130,6 +156,15 @@ def main() -> None:
     write_vector(
         "fc06_exc__code2_illegal_addr_tid0010_uidf7",
         mbap(0x0010, 0xF7, exception(0x06, 2)),
+    )
+    # FC06 at the top of the address and value range
+    write_vector(
+        "fc06_req__addr65535_valffff_tid0011_uidf7",
+        mbap(0x0011, 0xF7, fc06_request(0xFFFF, 0xFFFF)),
+    )
+    write_vector(
+        "fc06_resp_addr65535_valffff_tid0011_uidf7",
+        mbap(0x0011, 0xF7, fc06_response(0xFFFF, 0xFFFF)),
     )
 
     print("done.")
