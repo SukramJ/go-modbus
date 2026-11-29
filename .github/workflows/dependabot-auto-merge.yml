@@ -1,22 +1,41 @@
 name: Dependabot auto-merge
 
+# Queues a Dependabot pull request for auto-merge; nothing merges until
+# the branch protection's required checks pass, so this only removes the
+# click.
+#
+# Only an explicit allow-list is queued: a gomod update whose type
+# fetch-metadata reports as semver-patch or semver-minor (fetch-metadata
+# names the ecosystem as in Dependabot's branch name, `go_modules`). A github-actions
+# update is never queued (an action runs with this repository's tokens, so
+# a person reviews every bump), nor a major update, nor one whose type is
+# empty or unknown. The pull request is identified by its author, not by
+# whoever triggered the event; fetch-metadata checks the commits as well.
+#
+# pull_request_target because Dependabot's pull requests get no write
+# token under pull_request. No step checks out or runs anything of the
+# pull request.
 # yamllint disable-line rule:truthy
 on: pull_request_target
 
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
 
 jobs:
   auto-merge:
-    if: github.actor == 'dependabot[bot]'
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       - name: Fetch Dependabot metadata
         id: meta
-        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98
-      - name: Enable auto-merge for non-major updates
-        if: steps.meta.outputs.update-type != 'version-update:semver-major'
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+      - name: Enable auto-merge for a gomod patch or minor update
+        if: >-
+          steps.meta.outputs.package-ecosystem == 'go_modules' &&
+          (steps.meta.outputs.update-type == 'version-update:semver-patch' ||
+           steps.meta.outputs.update-type == 'version-update:semver-minor')
         run: gh pr merge --auto --squash "$PR_URL"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
