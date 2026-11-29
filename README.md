@@ -111,7 +111,7 @@ answer to a unit-0 broadcast).
 
 ```sh
 make setup       # install pinned tooling + git hooks
-make check       # vet + fmt-check + lint + test (the local gate; run it before you push)
+make check       # vet + fmt-check + lint + notes-check + test (the local gate; run it before you push)
 make fuzz-smoke  # 10 s per fuzz target (codec and client)
 make cover-check # per-package coverage floor (90 %)
 ```

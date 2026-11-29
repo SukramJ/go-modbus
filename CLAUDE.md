@@ -59,7 +59,7 @@ All defined in the `Makefile` (`make help` lists them):
 ```sh
 make setup       # install pinned gofumpt/golangci-lint/govulncheck/goimports, git hooks
 make test        # go test -race -count=1 -timeout=$(TEST_TIMEOUT) ./... (120s, as in CI)
-make check       # vet + fmt-check + lint + test — the local gate (no hook runs it; run it before you push)
+make check       # vet + fmt-check + lint + notes-check + test — the local gate (no hook runs it; run it before you push)
 make fuzz-smoke  # 10 s per Fuzz target in ./protocol and the root (CI gate)
 make fuzz        # FUZZTIME (default 5m) per target
 make cover-check # per-package coverage gate (COVER_MIN, default 90; CI job cover)
