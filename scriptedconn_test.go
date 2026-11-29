@@ -70,6 +70,8 @@ type scriptedConn struct {
 	// interrupt the transaction at a chosen read.
 	beforeRead func(n int)
 	reads      int
+	// writes counts Write calls, failed ones included.
+	writes int
 }
 
 func newScriptedConn() *scriptedConn {
@@ -94,6 +96,13 @@ func (s *scriptedConn) forcedDeadlines() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.forced
+}
+
+// writeCount reports how often Write was called.
+func (s *scriptedConn) writeCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.writes
 }
 
 func (s *scriptedConn) Read(p []byte) (int, error) {
@@ -161,6 +170,7 @@ func (s *scriptedConn) Read(p []byte) (int, error) {
 // when reply is set, whatever bytes reply returns for the request.
 func (s *scriptedConn) Write(p []byte) (int, error) {
 	s.mu.Lock()
+	s.writes++
 	if s.expired {
 		s.mu.Unlock()
 		return 0, os.ErrDeadlineExceeded

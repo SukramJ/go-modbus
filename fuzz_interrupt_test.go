@@ -102,6 +102,7 @@ func FuzzClientInterrupted(f *testing.F) {
 				return
 			}
 			if second {
+				before := conn.writeCount()
 				sctx, cancel := context.WithTimeout(context.Background(), time.Millisecond)
 				defer cancel()
 				out := make(chan error, 1)
@@ -113,6 +114,9 @@ func FuzzClientInterrupted(f *testing.F) {
 				case secondErr = <-out:
 				case <-time.After(fuzzTxnTimeout):
 					t.Error("queued caller ignored its deadline")
+				}
+				if n := conn.writeCount() - before; n != 0 {
+					t.Errorf("queued caller wrote %d frame(s) while the first call held the wire", n)
 				}
 			}
 			conn.mu.Lock()
