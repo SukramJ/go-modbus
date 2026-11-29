@@ -7,6 +7,11 @@ name: Dependabot auto-merge
 # release that drops a constant arrives as a minor bump; see openccu-loom
 # ADR 0070), never for a grouped update that contains one. Everything else
 # waits for the owner's review.
+#
+# A merge done with GITHUB_TOKEN triggers no push workflow, so an
+# auto-merged update gets no ci/codeql run on main until the next push or
+# the weekly schedule. Accepted: the pull request's own run of the required
+# checks is the gate, and it ran on the merged content (strict checks).
 
 # yamllint disable-line rule:truthy
 on: pull_request_target
@@ -23,6 +28,7 @@ jobs:
       github.event.pull_request.user.login == 'dependabot[bot]' &&
       github.actor == 'dependabot[bot]'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Fetch Dependabot metadata
         id: meta
