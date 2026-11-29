@@ -5,6 +5,34 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Behaviour change:** a call ended by the caller now says so.
+  Cancelling the context during a transaction returns an error matching
+  `context.Canceled`; a context deadline that expires mid-transaction
+  matches `context.DeadlineExceeded`; a call cut short by `Close` matches
+  `ErrNotConnected`. The I/O error stays wrapped, so
+  `errors.Is(err, os.ErrDeadlineExceeded)` still holds for the first two.
+  A device that misses `Config.Timeout` is reported as before
+  (`os.ErrDeadlineExceeded` only). *Migration:* code that treated every
+  `os.ErrDeadlineExceeded` as a device timeout should test
+  `context.Canceled`, `context.DeadlineExceeded` and `ErrNotConnected`
+  first, typically to skip retry and warn logging at shutdown.
+- `Close` closes the socket instead of forcing a deadline on it, so a
+  transaction that has not yet set its own deadline can no longer make
+  `Close` wait up to `Config.Timeout`.
+- `Connect` dials without holding the transaction lock. `Close` no longer
+  waits for a running dial: it cuts the dial short and that `Connect`
+  returns an error wrapping `ErrNotConnected`; a socket that arrives after
+  `Close` is discarded. When two `Connect` calls race, the first socket
+  installed wins.
+- **Behaviour change:** `Connect` validates the `Config` and returns an
+  error wrapping the new `ErrInvalidConfig` for an empty host, a port
+  outside 1..65535 or a negative `Timeout`, without dialling.
+  *Migration:* none for a working configuration; a caller that relied on
+  `Connect` failing at the dial for such values now gets the error
+  earlier.
+
 ## [0.2.0] - 2026-11-26
 
 ### Changed

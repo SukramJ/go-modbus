@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"os"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -130,6 +131,24 @@ func TestConnectFailure(t *testing.T) {
 	}
 }
 
+func TestConnectRejectsInvalidConfig(t *testing.T) {
+	for name, cfg := range map[string]Config{
+		"empty host":       {Port: 502},
+		"port zero":        {Host: "127.0.0.1"},
+		"port too large":   {Host: "127.0.0.1", Port: 65536},
+		"negative timeout": {Host: "127.0.0.1", Port: 502, Timeout: -time.Second},
+	} {
+		c := New(cfg)
+		c.dial = func(context.Context, string, string) (net.Conn, error) {
+			t.Errorf("%s: dialled despite an invalid config", name)
+			return nil, errors.New("unexpected dial")
+		}
+		if err := c.Connect(context.Background()); !errors.Is(err, ErrInvalidConfig) {
+			t.Errorf("%s: want ErrInvalidConfig, got %v", name, err)
+		}
+	}
+}
+
 func TestWriteWithoutConnect(t *testing.T) {
 	c := New(Config{Host: "127.0.0.1", Port: 1, UnitID: testUnitID})
 	if err := c.WriteSingleRegister(context.Background(), 52000, 1); !errors.Is(err, ErrNotConnected) {
@@ -197,8 +216,11 @@ func TestTimeoutPoisonsConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := c.ReadHoldingRegisters(context.Background(), 11000, 1)
-	if err == nil {
-		t.Fatal("expected timeout error")
+	if !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("want os.ErrDeadlineExceeded, got %v", err)
+	}
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || errors.Is(err, ErrNotConnected) {
+		t.Fatalf("Config.Timeout alone misreported as a caller's error: %v", err)
 	}
 	// After a timeout the next request must observe ErrNotConnected so
 	// callers can decide whether to reconnect — exactly the contract the
@@ -228,8 +250,8 @@ func TestContextDeadlineTighterThanTimeout(t *testing.T) {
 	start := time.Now()
 	_, err := c.ReadHoldingRegisters(ctx, 11000, 1)
 	elapsed := time.Since(start)
-	if err == nil {
-		t.Fatal("expected error from tight ctx deadline")
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("want context.DeadlineExceeded from a tight ctx deadline, got %v", err)
 	}
 	if elapsed > 200*time.Millisecond {
 		t.Fatalf("ctx deadline ignored — elapsed %s", elapsed)
@@ -279,8 +301,8 @@ func TestContextCancelInterruptsInflightIO(t *testing.T) {
 	start := time.Now()
 	_, err := c.ReadHoldingRegisters(ctx, 11000, 1)
 	elapsed := time.Since(start)
-	if err == nil {
-		t.Fatal("expected error from cancelled context")
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("want context.Canceled, got %v", err)
 	}
 	if elapsed > time.Second {
 		t.Fatalf("cancellation ignored — elapsed %s", elapsed)
@@ -451,8 +473,8 @@ func TestCloseInterruptsInflightTransaction(t *testing.T) {
 	}
 	select {
 	case err := <-done:
-		if err == nil {
-			t.Fatal("transaction interrupted by Close must report an error")
+		if !errors.Is(err, ErrNotConnected) {
+			t.Fatalf("transaction interrupted by Close: want ErrNotConnected, got %v", err)
 		}
 	case <-time.After(500 * time.Millisecond):
 		t.Fatal("Close did not interrupt the in-flight transaction")
