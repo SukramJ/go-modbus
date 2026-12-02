@@ -45,3 +45,20 @@ with its closing status. Dispositions, commits and guards in detail:
 Open after the merge: none in this repository. Decision 19's allow-list and
 the fork approval setting run with the owner's settings script (go-ha-catalog
 `held/phase-1-settings.sh`, all five libraries).
+
+## Lift wave (2026-12-02, done)
+
+| Consumer | Took | Pull request, merge commit |
+| --- | --- | --- |
+| go-mtec2mqtt | v0.3.0; `MODBUS_SLAVE` defaults to 247 when absent (decision 15, api-20), an explicit 0 is kept; error classes (err-01): a read cut short by shutdown is no longer a warning | #99 `5ffc6c8` |
+| go-keba2mqtt | v0.3.0; error classes (err-01) needed no change, pinned by a test against `modbustest` | #19 `8ba7e4e` |
+
+Follow-up (owner L2-5, note only): `keba-util --unit 0` (the broadcast
+address) is accepted.
+
+Releases of the wave, each on the owner's go: go-ha2fabric 0.8.0 (#91
+`6c5788d`), go-daikin2mqtt v0.19.0 (#120 `d2e55f5`), go-homeconnect2mqtt
+v0.21.0 (#86 `7fa0d8b`), go-keba2mqtt v0.5.0 (#20 `dd3260c`), go-mtec2mqtt
+v4.2.0 (#100 `24cf1c9`), go-unifi2mqtt v3.2.0 (#65 `cf02801`),
+go-zendure2mqtt v0.17.0 (#88 `ddcb289`). openccu-loom is merged and not
+released (owner, 2026-12-02).
