@@ -3,6 +3,12 @@
 All notable changes to this project are documented in this file. The
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.1] - 2026-12-13
+
+### Changed
+
+- Go 1.27.5 (`go.mod`).
+
 ## [0.3.0] - 2026-11-29
 
 ### Added
