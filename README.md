@@ -87,6 +87,31 @@ Behaviour worth knowing:
 - **`IsConnected` never blocks** behind an in-flight transaction — it is
   safe to call from health endpoints.
 
+## Observing transactions
+
+`Config.Observer` receives one `modbus.Event` per transaction and per
+connection change — for a request log or a diagnostic report, without
+turning on debug logging:
+
+```go
+c := modbus.New(modbus.Config{
+    Host: "192.168.1.50", Port: 502, UnitID: 255,
+    Observer: func(ev modbus.Event) {
+        // ev.Kind: request, connected, connect_failed, disconnected
+        // request: Function, UnitID, TransactionID, Address, Quantity,
+        //          Duration, Sent, Exception, Err
+    },
+})
+```
+
+An event carries the head of a request only: never the value of an FC06
+write and never the registers an FC03 read returned. A transaction that
+poisons the connection is followed by a `disconnected` event with the
+same error; `Close` reports `disconnected` with a nil error. The
+observer runs synchronously on the caller's goroutine after the
+transaction slot is released, so it may call back into the client, but
+the caller waits for it.
+
 ## Testing against a mock device
 
 ```go
