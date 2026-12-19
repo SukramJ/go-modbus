@@ -76,6 +76,15 @@ type Config struct {
 	Timeout time.Duration
 	// Logger is optional; nil → slog.Default().
 	Logger *slog.Logger
+	// Observer is optional; when set it receives one [Event] per
+	// transaction and per connection change, for diagnostics (a request
+	// log, a diagnostic report). It runs synchronously on the goroutine of
+	// the call that caused the event, after the call released the
+	// transaction slot, so it may call back into the Client; it must not
+	// block for long, since the caller waits for it. Events of concurrent
+	// callers arrive in no particular order. Events never carry register
+	// values (see [Event]).
+	Observer func(Event)
 }
 
 // Client is a Modbus-TCP transport. The zero value is unusable — call
@@ -157,11 +166,25 @@ func New(cfg Config) *Client {
 // reports an error wrapping [ErrNotConnected]. When two Connect calls
 // race, the first socket installed wins and the other is closed.
 func (c *Client) Connect(ctx context.Context) error {
+	start := time.Now()
+	installed, err := c.connect(ctx)
+	switch {
+	case err != nil:
+		c.observeConn(EventConnectFailed, start, err)
+	case installed:
+		c.observeConn(EventConnected, start, nil)
+	}
+	return err
+}
+
+// connect is Connect without the events; installed reports that this call
+// put a new socket in place.
+func (c *Client) connect(ctx context.Context) (bool, error) {
 	if err := c.validate(); err != nil {
-		return err
+		return false, err
 	}
 	if c.active.Load() != nil {
-		return nil
+		return false, nil
 	}
 
 	c.epochMu.Lock()
@@ -178,16 +201,16 @@ func (c *Client) Connect(ctx context.Context) error {
 		if conn != nil {
 			_ = conn.Close()
 		}
-		return fmt.Errorf("modbus: dial %s: closed during connect: %w", c.addr, ErrNotConnected)
+		return false, fmt.Errorf("modbus: dial %s: closed during connect: %w", c.addr, ErrNotConnected)
 	}
 	if err != nil {
-		return c.dialError(ctx, ctxBound, err)
+		return false, c.dialError(ctx, ctxBound, err)
 	}
 
 	if err := c.acquireSlot(ctx); err != nil {
 		_ = conn.Close()
 		// acquireSlot's error already says "modbus:"; wrap the cause once.
-		return fmt.Errorf("modbus: dial %s: %w", c.addr, errors.Unwrap(err))
+		return false, fmt.Errorf("modbus: dial %s: %w", c.addr, errors.Unwrap(err))
 	}
 	defer c.unlockSlot()
 	// Re-checked holding the slot, so a Close that has already cancelled
@@ -195,11 +218,11 @@ func (c *Client) Connect(ctx context.Context) error {
 	// later is caught by the check after the install below.
 	if epoch.Err() != nil {
 		_ = conn.Close()
-		return fmt.Errorf("modbus: dial %s: closed during connect: %w", c.addr, ErrNotConnected)
+		return false, fmt.Errorf("modbus: dial %s: closed during connect: %w", c.addr, ErrNotConnected)
 	}
 	if c.liveLocked() != nil {
 		_ = conn.Close() // a concurrent Connect won
-		return nil
+		return false, nil
 	}
 	if c.beforeInstall != nil {
 		c.beforeInstall()
@@ -212,10 +235,10 @@ func (c *Client) Connect(ctx context.Context) error {
 	// in between would leave the socket installed after it returned.
 	if epoch.Err() != nil {
 		c.poisonLocked()
-		return fmt.Errorf("modbus: dial %s: closed during connect: %w", c.addr, ErrNotConnected)
+		return false, fmt.Errorf("modbus: dial %s: closed during connect: %w", c.addr, ErrNotConnected)
 	}
 	c.logger.Info("modbus.connected", slog.String("addr", c.addr))
-	return nil
+	return true, nil
 }
 
 // dialError names who ended a failed dial, as failLocked does for a
@@ -268,7 +291,8 @@ func (c *Client) Close() error {
 	c.epochMu.Unlock()
 
 	var err error
-	if p := c.active.Swap(nil); p != nil {
+	p := c.active.Swap(nil)
+	if p != nil {
 		err = (*p).Close()
 		c.logger.Info("modbus.disconnected", slog.String("addr", c.addr))
 	}
@@ -278,6 +302,9 @@ func (c *Client) Close() error {
 	c.lockSlot()
 	c.liveLocked() // drops the retired conn
 	c.unlockSlot()
+	if p != nil {
+		c.observeConn(EventDisconnected, time.Now(), nil)
+	}
 	return err
 }
 
@@ -340,11 +367,19 @@ func (c *Client) liveLocked() net.Conn {
 // On a Modbus exception the returned error is a *protocol.ExceptionError
 // — use errors.As to inspect it.
 func (c *Client) ReadHoldingRegisters(ctx context.Context, address, count uint16) ([]uint16, error) {
+	start := time.Now()
+	var tr trace
+	regs, err := c.readHolding(ctx, address, count, &tr)
+	c.observeRequest(start, protocol.FCReadHoldingRegisters, address, count, &tr, err)
+	return regs, err
+}
+
+func (c *Client) readHolding(ctx context.Context, address, count uint16, tr *trace) ([]uint16, error) {
 	req, err := protocol.EncodeReadHoldingRegisters(address, count)
 	if err != nil {
 		return nil, err
 	}
-	respPDU, err := c.do(ctx, req)
+	respPDU, err := c.do(ctx, req, tr)
 	if err != nil {
 		return nil, err
 	}
@@ -372,8 +407,16 @@ func (c *Client) ReadHoldingRegisters(ctx context.Context, address, count uint16
 // absolute value, so repeating it is safe; read the register back when
 // the outcome matters.
 func (c *Client) WriteSingleRegister(ctx context.Context, address, value uint16) error {
+	start := time.Now()
+	var tr trace
+	err := c.writeSingle(ctx, address, value, &tr)
+	c.observeRequest(start, protocol.FCWriteSingleRegister, address, 1, &tr, err)
+	return err
+}
+
+func (c *Client) writeSingle(ctx context.Context, address, value uint16, tr *trace) error {
 	req := protocol.EncodeWriteSingleRegister(address, value)
-	respPDU, err := c.do(ctx, req)
+	respPDU, err := c.do(ctx, req, tr)
 	if err != nil {
 		return err
 	}
@@ -392,7 +435,9 @@ func (c *Client) WriteSingleRegister(ctx context.Context, address, value uint16)
 // slot. On any I/O or framing error the socket is torn down so the
 // caller observes a clean "not connected" state on the next call;
 // reconnect is the caller's responsibility.
-func (c *Client) do(ctx context.Context, pdu []byte) ([]byte, error) {
+// tr records the transaction id, the write and a poisoned connection
+// for the event.
+func (c *Client) do(ctx context.Context, pdu []byte, tr *trace) ([]byte, error) {
 	if err := c.acquireSlot(ctx); err != nil {
 		return nil, err
 	}
@@ -409,6 +454,7 @@ func (c *Client) do(ctx context.Context, pdu []byte) ([]byte, error) {
 	}
 
 	tid := c.nextTransactionID()
+	tr.tid = tid
 	frame, err := protocol.EncodeFrame(tid, c.cfg.UnitID, pdu)
 	if err != nil {
 		// Unreachable through the API (both request PDUs are 5 bytes);
@@ -424,7 +470,7 @@ func (c *Client) do(ctx context.Context, pdu []byte) ([]byte, error) {
 		return nil, fmt.Errorf("modbus: %w", context.DeadlineExceeded)
 	}
 	if err := conn.SetDeadline(deadline); err != nil {
-		return nil, c.failLocked(ctx, ctxBound, "set deadline", err)
+		return nil, c.failLocked(ctx, ctxBound, "set deadline", err, tr)
 	}
 
 	// Interrupt in-flight I/O on cancellation: a daemon's run context
@@ -441,30 +487,31 @@ func (c *Client) do(ctx context.Context, pdu []byte) ([]byte, error) {
 	defer hook.disarm()
 
 	if _, err := conn.Write(frame); err != nil {
-		return nil, c.failLocked(ctx, ctxBound, "write", err)
+		return nil, c.failLocked(ctx, ctxBound, "write", err, tr)
 	}
+	tr.sent = true
 
 	header := make([]byte, protocol.HeaderLen)
 	if _, err := io.ReadFull(conn, header); err != nil {
-		return nil, c.failLocked(ctx, ctxBound, "read header", err)
+		return nil, c.failLocked(ctx, ctxBound, "read header", err, tr)
 	}
 	h, err := protocol.DecodeHeader(header)
 	if err != nil {
-		c.poisonLocked()
+		tr.dropped = c.poisonLocked()
 		return nil, err
 	}
 	if h.TransactionID != tid {
-		c.poisonLocked()
+		tr.dropped = c.poisonLocked()
 		return nil, fmt.Errorf("%w: got %d, want %d", ErrTIDMismatch, h.TransactionID, tid)
 	}
 	if h.UnitID != c.cfg.UnitID {
-		c.poisonLocked()
+		tr.dropped = c.poisonLocked()
 		return nil, fmt.Errorf("%w: got %d, want %d", ErrUnitMismatch, h.UnitID, c.cfg.UnitID)
 	}
 
 	respPDU := make([]byte, h.Length())
 	if _, err := io.ReadFull(conn, respPDU); err != nil {
-		return nil, c.failLocked(ctx, ctxBound, "read pdu", err)
+		return nil, c.failLocked(ctx, ctxBound, "read pdu", err, tr)
 	}
 	return respPDU, nil
 }
@@ -477,9 +524,9 @@ func (c *Client) do(ctx context.Context, pdu []byte) ([]byte, error) {
 // that the context's deadline, not Timeout, was the socket deadline: a
 // socket can expire a hair before the context's own timer marks it done.
 // Caller must hold the slot.
-func (c *Client) failLocked(ctx context.Context, ctxBound bool, op string, err error) error {
+func (c *Client) failLocked(ctx context.Context, ctxBound bool, op string, err error, tr *trace) error {
 	retired := c.active.Load() != c.conn
-	c.poisonLocked()
+	tr.dropped = c.poisonLocked()
 	switch {
 	case retired:
 		return fmt.Errorf("modbus: %s: %w: %w", op, ErrNotConnected, err)
@@ -542,12 +589,16 @@ func (c *Client) effectiveDeadline(ctx context.Context) (time.Time, bool) {
 
 // poisonLocked drops the current connection so the next call surfaces
 // ErrNotConnected instead of attempting another I/O on a half-broken
-// socket. Caller must hold the slot.
-func (c *Client) poisonLocked() {
-	if c.conn != nil && c.active.CompareAndSwap(c.conn, nil) {
+// socket. It reports whether it retired the connection itself (false when
+// there was none or Close had already retired it). Caller must hold the
+// slot.
+func (c *Client) poisonLocked() bool {
+	dropped := c.conn != nil && c.active.CompareAndSwap(c.conn, nil)
+	if dropped {
 		_ = (*c.conn).Close()
 	}
 	c.conn = nil
+	return dropped
 }
 
 // nextTransactionID returns a non-zero uint16. We avoid 0 so the value

@@ -36,6 +36,8 @@ as a regular `go.mod` dependency.
 
 ```
 client.go               package modbus: Config, Client (Connect/Close/IsConnected/ReadHoldingRegisters/WriteSingleRegister), deadline hook
+observer.go             Config.Observer events: Event, EventKind, request/connection reporting (no register values)
+observer_test.go        observer events against modbustest.Server
 client_test.go          client behaviour against modbustest.Server
 lifecycle_test.go       cancel / context deadline / Close / dial interleavings, forced through scriptedConn
 errwrap_test.go         standing guard: every fmt.Errorf in the module wraps an error (%w), every errors.New is a package-level sentinel
@@ -71,6 +73,8 @@ make cross-check # rerun the generator (no drift), then the golden frames agains
 
 - **Formatting**: `gofumpt` + `goimports -local sukramj.dev/go-modbus`.
 - **Logging**: `log/slog` only; the client logs connect/disconnect at info.
+  Per-request detail goes to `Config.Observer`, not the log; an
+  `Event` must never gain a field carrying register contents.
 - **Errors**: sentinel errors are wrapped, never compared with `==`;
   every `fmt.Errorf` wraps with `%w` and every `errors.New` is a
   package-level sentinel (`errwrap_test.go` enforces both);

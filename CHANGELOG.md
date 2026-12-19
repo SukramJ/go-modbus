@@ -3,6 +3,20 @@
 All notable changes to this project are documented in this file. The
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- `Config.Observer` and `modbus.Event`: one event per transaction
+  (`EventRequest`: function code, unit id, transaction id, start
+  address, quantity, duration, whether the frame was sent, Modbus
+  exception code, error) and per connection change (`EventConnected`,
+  `EventConnectFailed`, `EventDisconnected` — also when a failed
+  transaction poisons the connection). Events never carry register
+  values: no FC06 value, no FC03 result. The observer runs after the
+  transaction slot is released, on the caller's goroutine. For the
+  diagnostic reports of the go-*2mqtt bridges (go-bridgeui `diagreport`).
+
 ## [0.3.1] - 2026-12-13
 
 ### Changed
