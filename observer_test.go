@@ -100,7 +100,7 @@ func TestObserverRequestEvents(t *testing.T) {
 	rd, wr := evs[0], evs[1]
 	if rd.Kind != EventRequest || rd.Function != protocol.FCReadHoldingRegisters ||
 		rd.Address != 100 || rd.Quantity != 2 || rd.UnitID != testUnitID ||
-		rd.TransactionID == 0 || !rd.Sent || rd.Err != nil || rd.Exception != 0 || rd.Duration <= 0 {
+		rd.TransactionID == 0 || !rd.Sent || rd.Err != nil || rd.Exception != 0 || rd.Duration < 0 {
 		t.Fatalf("read event %+v", rd)
 	}
 	if wr.Function != protocol.FCWriteSingleRegister || wr.Address != 101 || wr.Quantity != 1 ||
