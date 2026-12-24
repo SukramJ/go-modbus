@@ -124,7 +124,7 @@ func TestCloseMidFlightReportsNotConnected(t *testing.T) {
 
 // gateConn parks the first future SetDeadline of a transaction until the
 // connection is closed or an immediate deadline is forced on it: exactly
-// the window in which do holds mu but has not yet set its own deadline.
+// the window in which do holds the slot but has not yet set its own deadline.
 type gateConn struct {
 	*scriptedConn
 	once    sync.Once
@@ -169,7 +169,7 @@ func TestCloseCannotBeUndoneByTransactionDeadline(t *testing.T) {
 		_, err := c.ReadHoldingRegisters(context.Background(), 11000, 1)
 		done <- err
 	}()
-	<-g.parked // do holds mu and is about to set its deadline
+	<-g.parked // do holds the slot and is about to set its deadline
 
 	start := time.Now()
 	if err := c.Close(); err != nil {
@@ -433,7 +433,7 @@ func TestSocketDeadlineFromContextReportsDeadlineExceeded(t *testing.T) {
 
 // A dial timeout is classed by who owned the deadline, whatever shape net
 // gives it: Config.Timeout alone is os.ErrDeadlineExceeded only, a tighter
-// context deadline is context.DeadlineExceeded (decision 15).
+// context deadline is context.DeadlineExceeded.
 func TestConnectTimeoutClassedByDeadlineOwner(t *testing.T) {
 	shapes := map[string]error{
 		"context shape": &net.OpError{Op: "dial", Net: "tcp", Err: context.DeadlineExceeded},
@@ -507,7 +507,7 @@ func TestCloseBetweenDialAndInstallDiscardsSocket(t *testing.T) {
 // epoch check: Close cancels the epoch and swaps the (still empty) active
 // view away before Connect installs its socket. Close must still win —
 // Connect reports ErrNotConnected and the socket is closed, not left
-// installed after Close returned (MB-P2-conc-01).
+// installed after Close returned.
 func TestCloseDuringInstallDiscardsSocket(t *testing.T) {
 	c := New(Config{Host: "127.0.0.1", Port: 1, UnitID: testUnitID})
 	conn := newScriptedConn()
@@ -563,7 +563,7 @@ func TestConnectContextEndsWhileWaitingForSlot(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("want context.DeadlineExceeded, got %v", err)
 	}
-	// MB-P1-err-150: one "modbus:" prefix, not one per wrapping layer.
+	// One "modbus:" prefix, not one per wrapping layer.
 	if n := strings.Count(err.Error(), "modbus:"); n != 1 {
 		t.Errorf("error %q carries %d \"modbus:\" prefixes, want 1", err, n)
 	}

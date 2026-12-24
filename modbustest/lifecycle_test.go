@@ -191,7 +191,7 @@ func TestNewServerRejectsNilHandler(t *testing.T) {
 }
 
 // WithUnitID(0) would make the server answer nothing at all (unit 0 is the
-// broadcast address), so it fails the test instead (MB-P2-api-01).
+// broadcast address), so it fails the test instead.
 func TestWithUnitIDZeroFailsTheTest(t *testing.T) {
 	t.Parallel()
 	rec := &fatalTB{recordTB: recordTB{TB: t}}

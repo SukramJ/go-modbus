@@ -5,7 +5,7 @@
 // tests, in the spirit of net/http/httptest.
 //
 // It is the mock device the go-modbus client tests run against, exported
-// so that consumers (the go-*2mqtt bridges) can drive their own device
+// so that consumers (go-mtec2mqtt, go-keba2mqtt) can drive their own device
 // layers against the same server instead of each keeping a private copy.
 // It is not safe for production use: it trusts every frame it receives
 // and implements only what the client in the parent package speaks.
@@ -159,9 +159,9 @@ func (s *Server) WithCloseAfterReply() *Server {
 	return s
 }
 
-// Close stops the listener, closes every accepted connection (as
-// httptest.Server.Close does), cuts a held-back response short, and waits
-// for the serving goroutines to end. A client still connected sees its
+// Close stops the listener, closes every accepted connection, also one
+// with a request in progress (httptest.Server.Close waits for those), cuts
+// a held-back response short, and waits for the serving goroutines to end. A client still connected sees its
 // connection closed. Safe to call more than once.
 func (s *Server) Close() {
 	s.mu.Lock()

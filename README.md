@@ -1,16 +1,16 @@
 # go-modbus
 
 A minimal, dependency-free, pure-Go **Modbus-TCP client** shared by the
-`go-*2mqtt` bridges ([go-mtec2mqtt](https://github.com/SukramJ/go-mtec2mqtt),
-[go-keba2mqtt](https://github.com/SukramJ/go-keba2mqtt), …).
+bridges [go-mtec2mqtt](https://github.com/SukramJ/go-mtec2mqtt) and
+[go-keba2mqtt](https://github.com/SukramJ/go-keba2mqtt).
 
-It speaks exactly what those devices need and nothing more:
+It speaks exactly what those bridges need and nothing more:
 
 - **FC03** Read Holding Registers and **FC06** Write Single Register, plus
   every exception response, over the MBAP framing (Modbus-TCP).
-- One TCP connection, strictly sequential request/response — single-slot
-  Modbus stacks (inverter gateways, wallboxes) do not tolerate pipelined
-  transactions, so concurrent callers are serialised on the wire.
+- One TCP connection, strictly sequential request/response: concurrent
+  callers are serialised, so the device never has more than one request
+  of this client to answer.
 - **No retry, no reconnect, no pacing.** A broken connection is torn down
   ("poisoned") and the next call reports `ErrNotConnected`; reconnecting,
   backoff and device-specific request pacing belong to the caller, where
@@ -136,9 +136,9 @@ answer to a unit-0 broadcast).
 
 ```sh
 make setup       # install pinned tooling + git hooks
-make check       # vet + fmt-check + lint + notes-check + test (the local gate; run it before you push)
+make check       # vet + fmt-check + lint + test (the local gate; run it before you push)
 make fuzz-smoke  # 10 s per fuzz target (codec and client)
-make cover-check # per-package coverage floor (90 %)
+make cover-check # per-package coverage floor (90 %; script/ is exempt)
 ```
 
 `protocol/testdata/` holds golden MBAP frames, packed by hand
@@ -163,4 +163,5 @@ vulnerability: [SECURITY.md](SECURITY.md).
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE). Where the files and the facts come from:
+[docs/provenance.md](docs/provenance.md).

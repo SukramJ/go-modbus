@@ -144,7 +144,7 @@ func TestBankChecksFunctionBeforeLength(t *testing.T) {
 }
 
 // SetUint32 at 0xFFFF has no register for its low word; it panics instead
-// of wrapping to register 0 (MB-P2-api-02).
+// of wrapping to register 0.
 func TestBankSetUint32RefusesLastRegister(t *testing.T) {
 	t.Parallel()
 	b := modbustest.NewBank()

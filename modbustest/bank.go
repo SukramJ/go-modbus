@@ -23,8 +23,8 @@ type Bank struct {
 	// readOnly addresses refuse FC06 with ILLEGAL DATA ADDRESS.
 	readOnly map[uint16]bool
 	// maxRead caps the FC03 quantity a single request may ask for below
-	// the protocol limit of 125, which always applies. Devices such as the KEBA P40 answer at
-	// most two words per request.
+	// the protocol limit of 125, which always applies: go-keba2mqtt sets 2,
+	// the length of a KEBA P40 register.
 	maxRead int
 	// onWrite, when set, runs (outside the lock) after a write was
 	// stored, so a test can simulate a device reacting to a command.

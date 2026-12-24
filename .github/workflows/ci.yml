@@ -7,13 +7,13 @@
 # across the OS triplet consumers build on), cover (the per-package
 # coverage floor, `make cover-check`), vuln (govulncheck), fuzz-smoke
 # (10s per Fuzz target in ./protocol and the module root — a cheap
-# regression net between the periodic longer `make fuzz` runs) and
+# regression net beside the longer `make fuzz` by hand) and
 # cross-check (the golden frames against the pinned pymodbus). The weekly
 # schedule reruns every job, so vuln also sees advisories published after
 # the last push. Concurrency cancels stale pull-request runs on the same
-# ref so a fast-pushing developer isn't billed for outdated commits; a run
-# on main (push or the weekly schedule, each in its own group) is never
-# cancelled, so a merge cannot cancel the weekly vuln pass. The Go version
+# ref, whose commit is outdated; a started run on main (push or the weekly
+# schedule, each in its own group) is not cancelled, so a merge cannot
+# cancel the weekly vuln pass. The Go version
 # comes from go.mod (one place to bump).
 name: ci
 

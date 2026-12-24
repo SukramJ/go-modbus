@@ -8,3 +8,4 @@ script/headercheck/*.tsv	-	a list a check reads
 .gitignore	-	a list of patterns
 .claude/	-	configuration of a tool
 CODEOWNERS	-	a list of owners
+protocol/testdata/*.bin	-	Modbus frames as raw bytes, written by protocol/testdata/generate_vectors.py
