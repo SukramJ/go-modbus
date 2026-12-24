@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ
+// Copyright (C) 2026 The go-modbus Authors.
 
 // Package modbus is a minimal, dependency-free Modbus-TCP client shared
 // by the go-*2mqtt bridges (go-mtec2mqtt, go-keba2mqtt, ...).

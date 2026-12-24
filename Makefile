@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: MIT
+# Copyright (C) 2026 The go-modbus Authors.
 # go-modbus — developer Makefile
 #
 # Tabs are required by GNU make. The whitespace rules below pin sane

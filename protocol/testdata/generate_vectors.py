@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-# Copyright (C) 2026 SukramJ
+# Copyright (C) 2026 The go-modbus Authors.
 """
 Generate canonical Modbus-TCP (MBAP) wire-byte fixtures for the Go codec
 tests. Output is one binary file per vector in this directory.

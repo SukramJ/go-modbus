@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ
+// Copyright (C) 2026 The go-modbus Authors.
 
 // Package protocol implements the Modbus-TCP (MBAP) wire format.
 //

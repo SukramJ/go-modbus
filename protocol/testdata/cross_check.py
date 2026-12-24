@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-# Copyright (C) 2026 SukramJ
+# Copyright (C) 2026 The go-modbus Authors.
 """
 Cross-check: feed identical requests through pymodbus' real codec and
 assert it produces the same MBAP bytes as our hand-rolled fixtures in

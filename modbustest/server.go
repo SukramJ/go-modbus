@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ
+// Copyright (C) 2026 The go-modbus Authors.
 
 // Package modbustest provides an in-process Modbus-TCP responder for
 // tests, in the spirit of net/http/httptest.
