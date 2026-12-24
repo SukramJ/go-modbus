@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ
+// Copyright (C) 2026 The go-modbus Authors.
 
 package modbus
 
@@ -60,8 +60,8 @@ type Event struct {
 	Addr string
 	// Start is when the call began; Duration how long it took (for
 	// EventRequest including the wait for the transaction slot; for
-	// EventConnected and EventConnectFailed the dial). Zero for
-	// EventDisconnected.
+	// EventConnected and EventConnectFailed the dial). Duration is zero
+	// for EventDisconnected.
 	Start    time.Time
 	Duration time.Duration
 	// Err is nil on success. For EventRequest and EventConnectFailed it is

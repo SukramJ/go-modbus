@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-# Copyright (C) 2026 SukramJ
+# Copyright (C) 2026 The go-modbus Authors.
 """
-Cross-check: feed identical requests through pymodbus' real codec and
-assert it produces the same MBAP bytes as our hand-rolled fixtures in
-generate_vectors.py.
+Cross-check: build every golden frame again with pymodbus' encoder and
+compare it byte for byte with the file generate_vectors.py packed by hand.
 
-If this script passes, the goldenfiles are spec-conformant by virtue of
-matching a battle-tested reference implementation. Every *.bin in this
-directory must be checked here: a frame without a check fails the run.
+Two independent encoders then agree on the frame; the specification stays
+the authority where they would not. Every *.bin in this directory must be
+checked here: a frame without a check fails the run.
 """
 
 from __future__ import annotations
@@ -125,9 +124,9 @@ def main() -> None:
             OUT / f"fc03_exc__code{code}_{label}_tid0005_uidf7.bin",
         )
 
-    # FC06 write request + response + exception. In pymodbus 3.13 the
-    # single-register write reuses the multi-register PDU and passes
-    # the value via ``registers=[v]``.
+    # FC06 write request + response + exception. pymodbus 3.13
+    # takes the value of a single-register write in the field all its
+    # register PDUs have, ``registers=[v]``.
     req = WriteSingleRegisterRequest(address=52000, registers=[1])
     assert_eq(
         "fc06_req addr=52000 val=1",

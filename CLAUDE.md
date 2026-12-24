@@ -9,8 +9,8 @@ exported mock device for tests. It is a **library module**, not a daemon —
 no `main` package, no binaries, no Docker image, no config file.
 
 The code was extracted from go-mtec2mqtt's `internal/modbus` when
-go-keba2mqtt needed the same transport. The `go-*2mqtt` bridges import it
-as a regular `go.mod` dependency.
+go-keba2mqtt needed the same transport. Both bridges import it as a
+regular `go.mod` dependency.
 
 ## Key Characteristics
 
@@ -19,8 +19,11 @@ as a regular `go.mod` dependency.
 - **License: MIT.** Every Go source file starts with:
   ```go
   // SPDX-License-Identifier: MIT
-  // Copyright (C) 2026 SukramJ
+  // Copyright (C) 2026 The go-modbus Authors.
   ```
+  (`AUTHORS`); a file with a portion of another project names it on the
+  second line. [`docs/provenance.md`](docs/provenance.md) has the rules for
+  heads and sources, `script/headercheck` checks them with the tests.
 - **Zero third-party dependencies** — deliberately, including in tests.
   `go.mod` has no `require` block; keep it that way.
 - **Scope is narrow on purpose.** Only the function codes a consumer
@@ -51,6 +54,7 @@ modbustest/server.go    exported mock device: Server, Handler, FC03/FC06/Excepti
 modbustest/bank.go      Bank: simulated holding-register file (read-only addresses, read cap, write log, write hook)
 .github/workflows/      ci.yml (lint, test matrix, cover, vuln, fuzz-smoke, cross-check), codeql.yml, release-on-tag.yml (v* tags), dependabot-auto-merge.yml
 SECURITY.md             reporting channel and trust model
+docs/provenance.md      where the files and the Modbus facts come from; checked by script/headercheck
 .githooks/              pre-commit hook blocking direct commits on main/master
 ```
 
@@ -61,10 +65,10 @@ All defined in the `Makefile` (`make help` lists them):
 ```sh
 make setup       # install pinned gofumpt/golangci-lint/govulncheck/goimports, git hooks
 make test        # go test -race -count=1 -timeout=$(TEST_TIMEOUT) ./... (120s, as in CI)
-make check       # vet + fmt-check + lint + notes-check + test — the local gate (no hook runs it; run it before you push)
+make check       # vet + fmt-check + lint + test — the local gate (no hook runs it; run it before you push)
 make fuzz-smoke  # 10 s per Fuzz target in ./protocol and the root (CI gate)
 make fuzz        # FUZZTIME (default 5m) per target
-make cover-check # per-package coverage gate (COVER_MIN, default 90; CI job cover)
+make cover-check # per-package coverage gate (COVER_MIN, default 90; script/ is exempt; CI job cover)
 make vuln        # govulncheck (CI job vuln)
 make cross-check # rerun the generator (no drift), then the golden frames against the pinned pymodbus (CI job cross-check)
 ```
@@ -90,5 +94,5 @@ make cross-check # rerun the generator (no drift), then the golden frames agains
   tag `vx.y.z`; `release-on-tag.yml` publishes that section as the
   GitHub release (it fails if the section is missing). Consumers pin the
   exact version.
-- **API stability**: v0.x. Exported names are used by every bridge; a
+- **API stability**: v0.x. Exported names are used by both bridges; a
   breaking change means updating go-mtec2mqtt and go-keba2mqtt in step.

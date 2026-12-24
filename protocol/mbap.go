@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ
+// Copyright (C) 2026 The go-modbus Authors.
 
 // Package protocol implements the Modbus-TCP (MBAP) wire format.
 //
-// Scope is intentionally narrow: only the function codes the go-*2mqtt
-// bridges actually use (FC03 Read-Holding-Registers, FC06
+// Scope is intentionally narrow: only the function codes go-mtec2mqtt and
+// go-keba2mqtt use (FC03 Read-Holding-Registers, FC06
 // Write-Single-Register) plus their exception responses. Everything else
 // is out of scope until a consumer needs it.
 //
@@ -23,7 +23,7 @@ import (
 // MBAP wire constants.
 const (
 	HeaderLen     = 7   // tid(2) + protoID(2) + length(2) + unitID(1)
-	MaxPDULen     = 253 // Modbus spec §4.1, leaves room for header
+	MaxPDULen     = 253 // Modbus Application Protocol v1.1b3 ("spec" below) §4.1
 	MaxFrameLen   = HeaderLen + MaxPDULen
 	maxReadCount  = 125  // FC03 max quantity per spec §6.3
 	exceptionMask = 0x80 // function code OR'd with this in exception responses

@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: MIT
+# Copyright (C) 2026 The go-modbus Authors.
+#
 # go-modbus — developer Makefile
 #
-# Tabs are required by GNU make. The whitespace rules below pin sane
-# shell behaviour so a failing recipe step actually aborts the target
+# Tabs are required by GNU make. The shell settings below pin sane
+# behaviour so a failing recipe step actually aborts the target
 # instead of silently moving on.
 
 SHELL := /usr/bin/env bash
@@ -35,9 +37,9 @@ help: ## show this help
 # database is resolved at run time, so a new advisory still turns the gate
 # red without a commit here.
 #
-# goimports has no gate of its own (gofumpt is the formatting authority),
-# but it is installed on developer machines, so it is pinned like the rest
-# rather than fetched at whatever @latest is on the day.
+# The goimports command serves `make fmt` only; the import order is checked
+# by golangci-lint, which has goimports built in (.golangci.yaml). It is
+# pinned like the rest.
 GOFUMPT_VERSION       ?= v0.12.0
 GOLANGCI_LINT_VERSION ?= v2.14.0
 GOVULNCHECK_VERSION   ?= v1.8.0
@@ -96,24 +98,7 @@ tidy: ## sync go.mod / go.sum
 	$(GO) mod tidy
 
 .PHONY: check
-check: vet fmt-check lint notes-check test ## the local gate (run it before you push)
-
-# A held row is published by committing its notes/**/*-held.md file and
-# replacing the "(held) ID" placeholder (a table row or heading) in the
-# report it was held from. notes-check fails when the held text is
-# published but a placeholder for the same ID is still there.
-HELD_PLACEHOLDER := ^(\| |\#+ )\(held\)
-.PHONY: notes-check
-notes-check: ## fail when a published held row still has its "(held) ID" placeholder in notes/
-	@fail=0; \
-	for id in $$(grep -rhoE --exclude='*-held.md' '$(HELD_PLACEHOLDER) [A-Z]+-P[0-9]+-[a-z]+-[0-9]+' notes | awk '{print $$NF}' | sort -u); do \
-	  if grep -rlqF --include='*-held.md' -- "$$id" notes; then \
-	    echo "notes-check: $$id is published in a *-held.md file, but its placeholder remains:"; \
-	    grep -rnE --exclude='*-held.md' '$(HELD_PLACEHOLDER) '"$$id" notes; \
-	    fail=1; \
-	  fi; \
-	done; \
-	exit $$fail
+check: vet fmt-check lint test ## the local gate (run it before you push)
 
 FUZZTIME ?= 5m
 COVER_MIN ?= 90
@@ -148,8 +133,8 @@ fuzz: ## run every Fuzz target in FUZZ_PKGS for FUZZTIME (default 5m)
 	$(call run-fuzz,$(FUZZTIME))
 
 .PHONY: cover-check
-cover-check: ## per-package coverage gate (COVER_MIN percent, default 90); NOT part of `check`, CI job cover
-	@pkgs=$$($(GO) list ./...); \
+cover-check: ## per-package coverage gate (COVER_MIN percent, default 90; script/ is exempt); NOT part of `check`, CI job cover
+	@pkgs=$$($(GO) list ./... | grep -v '/script/'); \
 	if [ -z "$$pkgs" ]; then echo "no packages"; exit 1; fi; \
 	status=0; \
 	for pkg in $$pkgs; do \

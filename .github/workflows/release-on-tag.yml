@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 The go-modbus Authors.
+
 name: "Release: Create from Tag"
 # yamllint disable-line rule:truthy
 # Release tags only (vX.Y.Z); any other tag publishes nothing.
@@ -25,7 +28,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Fetch full history so git-describe can resolve the tag.
+          # Full history: the next step asks whether main contains the
+          # tagged commit.
           fetch-depth: 0
           # The release step gets the token through env; nothing after
           # the checkout needs it in .git/config.

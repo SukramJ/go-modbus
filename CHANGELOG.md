@@ -3,6 +3,15 @@
 All notable changes to this project are documented in this file. The
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- The heads of the files name "The go-modbus Authors" (`AUTHORS`);
+  `docs/provenance.md` has the rules and `script/headercheck` checks them.
+- Comments and pages: statements about Modbus, pymodbus, the two consumers
+  and this module checked against their sources, and corrected.
+
 ## [0.4.0] - 2026-12-19
 
 ### Added
@@ -73,7 +82,7 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   it, so no socket stays open after `Close` returned. When two `Connect`
   calls race, the first socket installed wins.
 - `modbustest.Server.Close` closes every accepted connection and cuts a
-  `WithDelay` hold short, as `httptest.Server.Close` does; it no longer
+  `WithDelay` hold short; it no longer
   hangs while a client is still connected. A handler returning a PDU the
   codec cannot frame now fails the test through `tb.Errorf` instead of a
   silent EOF.
@@ -136,8 +145,8 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   immediate abort of in-flight I/O on cancellation and on `Close`,
   transaction-id / unit-id / quantity / echo verification, and a
   lock-free `IsConnected`.
-- `protocol`: the pure MBAP/PDU codec, its fuzz targets and the
-  pymodbus-generated golden frames it is checked against.
+- `protocol`: the pure MBAP/PDU codec, its fuzz targets and the golden
+  frames it is checked against, packed by hand and compared with pymodbus.
 - `modbustest`: the mock device the client tests use, exported —
   `Server` (handler, delay, frame mutator, close-after-reply, request
   count) and `Bank`, a simulated holding-register file with read-only

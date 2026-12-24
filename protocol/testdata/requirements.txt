@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 The go-modbus Authors.
+#
 # The external reference the golden frames are checked against
 # (cross_check.py). pymodbus has no runtime dependencies; the hash pins the
 # exact wheel. Install with `pip install --require-hashes -r` — `make

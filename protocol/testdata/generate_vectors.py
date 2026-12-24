@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-# Copyright (C) 2026 SukramJ
+# Copyright (C) 2026 The go-modbus Authors.
 """
 Generate canonical Modbus-TCP (MBAP) wire-byte fixtures for the Go codec
 tests. Output is one binary file per vector in this directory.
@@ -96,7 +96,7 @@ def main() -> None:
     print(f"Writing MBAP fixtures to {OUT}")
     OUT.mkdir(parents=True, exist_ok=True)
 
-    # FC03 requests — representative MTEC reads
+    # FC03 requests; the addresses are from go-mtec2mqtt's register map
     write_vector(
         "fc03_req__addr10000_count8_tid0001_uidf7",
         mbap(0x0001, 0xF7, fc03_request(10000, 8)),
@@ -131,7 +131,7 @@ def main() -> None:
         mbap(0x0004, 0xF7, fc03_response(MAX_REGS)),
     )
 
-    # FC03 exception responses — codes 1..4 cover what real devices return
+    # FC03 exception responses
     for code, label in [(1, "illegal_function"), (2, "illegal_addr"),
                         (3, "illegal_value"), (4, "slave_failure")]:
         write_vector(

@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: MIT
-// Copyright (C) 2026 SukramJ
+// Copyright (C) 2026 The go-modbus Authors.
 
 // Package modbus is a minimal, dependency-free Modbus-TCP client shared
-// by the go-*2mqtt bridges (go-mtec2mqtt, go-keba2mqtt, ...).
+// by the bridges go-mtec2mqtt and go-keba2mqtt.
 //
-// The package implements only the function codes those devices actually
-// speak (FC03 Read-Holding-Registers, FC06 Write-Single-Register) on
-// top of the byte-deterministic codec in [protocol]. It is a pure
-// transport: one TCP connection, sequential request/reply, no retry
-// and no reconnect. Resilience patterns (backoff, circuit breaker,
-// watchdog) live one layer up in the coordinator so this package
-// stays trivially testable.
+// The package implements only the function codes those bridges use (FC03
+// Read-Holding-Registers, FC06 Write-Single-Register) on top of the
+// byte-deterministic codec in [protocol]. It is a pure transport: one TCP
+// connection, sequential request/reply, no retry and no reconnect.
+// Resilience (backoff, circuit breaker, watchdog) belongs to the caller,
+// so this package stays trivially testable.
 package modbus
 
 import (
@@ -65,10 +64,10 @@ type Config struct {
 	// addressed as 255 (0xFF, "non-significant") or its own id.
 	//
 	// The response must carry the same unit id (§3.1.3); any other value
-	// is [ErrUnitMismatch] and poisons the connection. §4.4.1.3 lets a
-	// device reached directly ignore the unit id; this client does not
-	// accept a response that fails to echo it, so such a device is not
-	// supported. Behind a gateway the check is what keeps one device's
+	// is [ErrUnitMismatch] and poisons the connection. §4.4.1.3 tells a
+	// client to disregard the unit id of a device reached directly; this
+	// client is stricter and does not accept a response that fails to echo
+	// it, so such a device is not supported. Behind a gateway the check is what keeps one device's
 	// answer from being taken for another's.
 	UnitID byte
 	// Timeout caps the I/O wait for one full request/response round-trip.
@@ -88,13 +87,13 @@ type Config struct {
 }
 
 // Client is a Modbus-TCP transport. The zero value is unusable — call
-// [New]. Connect and Close are idempotent guards; the underlying
-// connection is the only mutable state and is protected by `slot`.
+// [New]. Connect on a connected client and Close on a closed one do
+// nothing. All methods are safe for concurrent use.
 //
 // Concurrent callers of ReadHoldingRegisters / WriteSingleRegister are
-// serialised on the wire — single-slot Modbus stacks (inverter gateways,
-// wallboxes) do not tolerate pipelined transactions. A call waiting for
-// its turn gives up as soon as its own context ends.
+// serialised on the wire: one request is outstanding at a time, so the
+// device never has to hold a second one. A call waiting for its turn gives
+// up as soon as its own context ends.
 type Client struct {
 	cfg    Config
 	logger *slog.Logger
@@ -315,8 +314,8 @@ func (c *Client) lockSlot() { c.slot <- struct{}{} }
 func (c *Client) unlockSlot() { <-c.slot }
 
 // acquireSlot takes the transaction slot or gives up when ctx ends first,
-// with an error wrapping ctx's error. A free slot is always taken, so an
-// uncontended call behaves exactly as before; a slot that frees up just as
+// with an error wrapping ctx's error. A free slot is always taken, also
+// when ctx has already ended; a slot that frees up just as
 // ctx ends may be taken too, and the caller checks ctx afterwards.
 func (c *Client) acquireSlot(ctx context.Context) error {
 	select {
@@ -446,9 +445,9 @@ func (c *Client) do(ctx context.Context, pdu []byte, tr *trace) ([]byte, error) 
 	if conn == nil {
 		return nil, ErrNotConnected
 	}
-	// Fail fast on a context that ended while the slot was taken, so
-	// subsequent clusters of a group read abort immediately on shutdown
-	// instead of each running a full wire transaction.
+	// Fail fast on a context that has ended: a caller that reads several
+	// ranges in a row stops at once on shutdown instead of running a full
+	// wire transaction for each.
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("modbus: %w", err)
 	}
