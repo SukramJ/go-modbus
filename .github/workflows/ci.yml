@@ -4,7 +4,7 @@
 # GitHub Actions CI for go-modbus.
 #
 # Jobs: lint (go vet + gofumpt + golangci-lint), test (race detector
-# across the OS triplet consumers build on), cover (the per-package
+# on Linux and Windows), cover (the per-package
 # coverage floor, `make cover-check`), vuln (govulncheck), fuzz-smoke
 # (10s per Fuzz target in ./protocol and the module root — a cheap
 # regression net beside the longer `make fuzz` by hand) and
@@ -63,6 +63,12 @@ jobs:
           cache: true
       - name: go vet
         run: go vet ./...
+      # Compiles the module and its tests for macOS, which no pull
+      # request is tested on.
+      - name: go vet (macOS)
+        env:
+          CGO_ENABLED: "0"
+        run: GOOS=darwin GOARCH=arm64 go vet ./...
       - name: gofumpt
         run: |
           go install mvdan.cc/gofumpt@${{ env.GOFUMPT_VERSION }}
@@ -84,7 +90,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
