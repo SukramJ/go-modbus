@@ -76,5 +76,5 @@ K supply chain.
 
 | # | Slice | Files | Topics | Last audit |
 | --- | --- | --- | --- | --- |
-| 1 | The whole library | `client.go`, `observer.go`, `protocol/`, `modbustest/` | E, J | |
-| 2 | Delivery | `.github/`, `.githooks/`, `Makefile`, `script/`, `protocol/testdata/*.py` | K | |
+| 1 | The whole library | `client.go`, `observer.go`, `protocol/`, `modbustest/` | E, J | 2026-12-30, `4967799` |
+| 2 | Delivery | `.github/`, `.githooks/`, `Makefile`, `script/`, `protocol/testdata/*.py` | K | 2026-12-30, `4967799` |
