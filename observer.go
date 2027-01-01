@@ -5,6 +5,8 @@ package modbus
 
 import (
 	"errors"
+	"log/slog"
+	"runtime/debug"
 	"time"
 
 	"sukramj.dev/go-modbus/protocol"
@@ -61,7 +63,7 @@ type Event struct {
 	// Start is when the call began; Duration how long it took (for
 	// EventRequest including the wait for the transaction slot; for
 	// EventConnected and EventConnectFailed the dial). Duration is zero
-	// for EventDisconnected.
+	// for EventDisconnected, whose Start is when the connection was lost.
 	Start    time.Time
 	Duration time.Duration
 	// Err is nil on success. For EventRequest and EventConnectFailed it is
@@ -96,14 +98,18 @@ type trace struct {
 	tid     uint16
 	sent    bool
 	dropped bool
+	// droppedAt is when the connection was lost, set with dropped.
+	droppedAt time.Time
 }
 
 // observeRequest reports one finished transaction, and the loss of the
 // connection when it poisoned it. It runs after the slot is released, on
 // the caller's goroutine.
 func (c *Client) observeRequest(start time.Time, fc byte, address, quantity uint16, tr *trace, err error) {
-	obs := c.cfg.Observer
-	if obs == nil {
+	if tr.dropped {
+		c.logger.Info("modbus.disconnected", slog.String("addr", c.addr), slog.Any("error", err))
+	}
+	if c.cfg.Observer == nil {
 		return
 	}
 	ev := Event{
@@ -122,21 +128,32 @@ func (c *Client) observeRequest(start time.Time, fc byte, address, quantity uint
 	if exc, ok := errors.AsType[*protocol.ExceptionError](err); ok {
 		ev.Exception = exc.ExceptionCode
 	}
-	obs(ev)
+	c.notify(ev)
 	if tr.dropped {
-		obs(Event{Kind: EventDisconnected, Addr: c.addr, Start: time.Now(), Err: err})
+		c.notify(Event{Kind: EventDisconnected, Addr: c.addr, Start: tr.droppedAt, Err: err})
 	}
 }
 
 // observeConn reports a connection change.
 func (c *Client) observeConn(kind EventKind, start time.Time, err error) {
-	obs := c.cfg.Observer
-	if obs == nil {
+	if c.cfg.Observer == nil {
 		return
 	}
 	ev := Event{Kind: kind, Addr: c.addr, Start: start, Err: err}
 	if kind != EventDisconnected {
 		ev.Duration = time.Since(start)
 	}
-	obs(ev)
+	c.notify(ev)
+}
+
+// notify calls the observer. A bug in the host's diagnostics must not take the
+// result of a transaction, or the process, with it.
+func (c *Client) notify(ev Event) {
+	defer func() {
+		if r := recover(); r != nil {
+			c.logger.Error("modbus.observer_panic", slog.String("event", ev.Kind.String()),
+				slog.Any("panic", r), slog.String("stack", string(debug.Stack())))
+		}
+	}()
+	c.cfg.Observer(ev)
 }

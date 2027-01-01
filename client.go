@@ -80,8 +80,10 @@ type Config struct {
 	// log, a diagnostic report). It runs synchronously on the goroutine of
 	// the call that caused the event, after the call released the
 	// transaction slot, so it may call back into the Client; it must not
-	// block for long, since the caller waits for it. Events of concurrent
-	// callers arrive in no particular order. Events never carry register
+	// block for long, since the caller waits for it. A panic in it is logged
+	// and does not reach the caller. Events of concurrent callers arrive in
+	// no particular order: a loss can be reported after the reconnect that
+	// followed it, and Event.Start tells. [Client.IsConnected] is the state. Events never carry register
 	// values (see [Event]).
 	Observer func(Event)
 }
@@ -103,12 +105,13 @@ type Client struct {
 	// guards conn. A transaction waits for it together with its context,
 	// so a queued call leaves when its context ends instead of waiting for
 	// the call on the wire. It is never held across a dial; Connect's
-	// "already connected" check reads the lock-free view; Close takes the
-	// slot only after it has closed the socket. None of them waits for the
-	// device.
+	// "already connected" check reads the lock-free view; Close waits only
+	// for a transaction on the socket it has closed. None of them waits for
+	// the device.
 	slot    chan struct{}
-	conn    *net.Conn     // the installed connection; live while active == conn
-	nextTID atomic.Uint32 // logical uint16 — see nextTransactionID
+	running atomic.Pointer[transaction] // the one on the wire, for Close
+	conn    *net.Conn                   // the installed connection; live while active == conn
+	nextTID atomic.Uint32               // logical uint16 — see nextTransactionID
 
 	// active is the lock-free view of conn for the callers that must never
 	// queue behind a wire transaction: IsConnected (health checks and
@@ -171,6 +174,7 @@ func (c *Client) Connect(ctx context.Context) error {
 	case err != nil:
 		c.observeConn(EventConnectFailed, start, err)
 	case installed:
+		c.logger.Info("modbus.connected", slog.String("addr", c.addr))
 		c.observeConn(EventConnected, start, nil)
 	}
 	return err
@@ -212,6 +216,11 @@ func (c *Client) connect(ctx context.Context) (bool, error) {
 		return false, fmt.Errorf("modbus: dial %s: %w", c.addr, errors.Unwrap(err))
 	}
 	defer c.unlockSlot()
+	// A free slot is taken although ctx has ended.
+	if err := ctx.Err(); err != nil {
+		_ = conn.Close()
+		return false, fmt.Errorf("modbus: dial %s: %w", c.addr, err)
+	}
 	// Re-checked holding the slot, so a Close that has already cancelled
 	// the epoch is caught before the install. A Close that cancels it
 	// later is caught by the check after the install below.
@@ -236,7 +245,6 @@ func (c *Client) connect(ctx context.Context) (bool, error) {
 		c.poisonLocked()
 		return false, fmt.Errorf("modbus: dial %s: closed during connect: %w", c.addr, ErrNotConnected)
 	}
-	c.logger.Info("modbus.connected", slog.String("addr", c.addr))
 	return true, nil
 }
 
@@ -282,7 +290,10 @@ func (c *Client) validate() error {
 // error wrapping [ErrNotConnected], and no deadline the transaction sets
 // can undo a closed socket. A Connect still dialling is cut short. Close
 // then waits for the interrupted transaction to unwind, so once it
-// returns no call is on the wire.
+// returns no call is on the wire of the connection it closed.
+//
+// Close is not final: a later Connect opens a new connection. A host that
+// stops ends its own reconnect loop first.
 func (c *Client) Close() error {
 	c.epochMu.Lock()
 	c.epochCancel()
@@ -290,6 +301,7 @@ func (c *Client) Close() error {
 	c.epochMu.Unlock()
 
 	var err error
+	at := time.Now()
 	p := c.active.Swap(nil)
 	if p != nil {
 		err = (*p).Close()
@@ -298,16 +310,17 @@ func (c *Client) Close() error {
 	if c.afterRetire != nil {
 		c.afterRetire()
 	}
-	c.lockSlot()
-	c.liveLocked() // drops the retired conn
-	c.unlockSlot()
+	// A transaction on a connection opened meanwhile is not Close's.
+	if t := c.running.Load(); t != nil && t.conn != c.active.Load() {
+		<-t.done
+	}
 	if p != nil {
-		c.observeConn(EventDisconnected, time.Now(), nil)
+		c.observeConn(EventDisconnected, at, nil)
 	}
 	return err
 }
 
-// lockSlot takes the transaction slot unconditionally (Close, tests).
+// lockSlot takes the transaction slot unconditionally (tests).
 func (c *Client) lockSlot() { c.slot <- struct{}{} }
 
 // unlockSlot releases the transaction slot.
@@ -339,6 +352,12 @@ func (c *Client) acquireSlot(ctx context.Context) error {
 // tick and must not block behind an in-flight wire transaction.
 func (c *Client) IsConnected() bool {
 	return c.active.Load() != nil
+}
+
+// transaction is the one on the wire; done is closed when it has left.
+type transaction struct {
+	conn *net.Conn
+	done chan struct{}
 }
 
 // setConnLocked installs conn and publishes it to the lock-free view.
@@ -402,7 +421,9 @@ func (c *Client) readHolding(ctx context.Context, address, count uint16, tr *tra
 //
 // A call that fails after the request was written — a timeout, a
 // cancelled context, Close, a dropped connection — does not say whether
-// the device applied the write: it may have. FC06 sets a register to an
+// the device applied the write: it may have. What has not reached the device
+// by then is discarded: the connection is reset, not closed in order, so that
+// the system does not deliver the old value after a newer one. FC06 sets a register to an
 // absolute value, so repeating it is safe; read the register back when
 // the outcome matters.
 func (c *Client) WriteSingleRegister(ctx context.Context, address, value uint16) error {
@@ -445,6 +466,12 @@ func (c *Client) do(ctx context.Context, pdu []byte, tr *trace) ([]byte, error) 
 	if conn == nil {
 		return nil, ErrNotConnected
 	}
+	running := &transaction{conn: c.conn, done: make(chan struct{})}
+	c.running.Store(running)
+	defer func() {
+		c.running.Store(nil)
+		close(running.done)
+	}()
 	// Fail fast on a context that has ended: a caller that reads several
 	// ranges in a row stops at once on shutdown instead of running a full
 	// wire transaction for each.
@@ -485,6 +512,18 @@ func (c *Client) do(ctx context.Context, pdu []byte, tr *trace) ([]byte, error) 
 	hook := armDeadlineHook(ctx, conn)
 	defer hook.disarm()
 
+	// Until a write is answered its bytes may wait in the system's send buffer.
+	// A connection closed in order is still sent to its end, and after an
+	// interruption of the network the device could carry the old write out
+	// after a newer one on the next connection. Linger 0 discards them,
+	// whoever closes the socket, the end of the process included. The price:
+	// a reset is sent once, and if it is lost the device keeps the connection
+	// until its own timeout. A late read does no harm, hence not for FC03.
+	lingerer, _ := conn.(interface{ SetLinger(sec int) error })
+	if lingerer != nil && pdu[0] == protocol.FCWriteSingleRegister {
+		_ = lingerer.SetLinger(0) // fails on a closed socket only, as Write then does
+	}
+
 	if _, err := conn.Write(frame); err != nil {
 		return nil, c.failLocked(ctx, ctxBound, "write", err, tr)
 	}
@@ -496,21 +535,24 @@ func (c *Client) do(ctx context.Context, pdu []byte, tr *trace) ([]byte, error) 
 	}
 	h, err := protocol.DecodeHeader(header)
 	if err != nil {
-		tr.dropped = c.poisonLocked()
+		c.dropLocked(tr)
 		return nil, err
 	}
 	if h.TransactionID != tid {
-		tr.dropped = c.poisonLocked()
+		c.dropLocked(tr)
 		return nil, fmt.Errorf("%w: got %d, want %d", ErrTIDMismatch, h.TransactionID, tid)
 	}
 	if h.UnitID != c.cfg.UnitID {
-		tr.dropped = c.poisonLocked()
+		c.dropLocked(tr)
 		return nil, fmt.Errorf("%w: got %d, want %d", ErrUnitMismatch, h.UnitID, c.cfg.UnitID)
 	}
 
 	respPDU := make([]byte, h.Length())
 	if _, err := io.ReadFull(conn, respPDU); err != nil {
 		return nil, c.failLocked(ctx, ctxBound, "read pdu", err, tr)
+	}
+	if lingerer != nil && pdu[0] == protocol.FCWriteSingleRegister {
+		_ = lingerer.SetLinger(-1)
 	}
 	return respPDU, nil
 }
@@ -525,7 +567,7 @@ func (c *Client) do(ctx context.Context, pdu []byte, tr *trace) ([]byte, error) 
 // Caller must hold the slot.
 func (c *Client) failLocked(ctx context.Context, ctxBound bool, op string, err error, tr *trace) error {
 	retired := c.active.Load() != c.conn
-	tr.dropped = c.poisonLocked()
+	c.dropLocked(tr)
 	switch {
 	case retired:
 		return fmt.Errorf("modbus: %s: %w: %w", op, ErrNotConnected, err)
@@ -598,6 +640,14 @@ func (c *Client) poisonLocked() bool {
 	}
 	c.conn = nil
 	return dropped
+}
+
+// dropLocked is poisonLocked that notes the loss and its time for the event.
+func (c *Client) dropLocked(tr *trace) {
+	at := time.Now() // before the loss can be seen, and a reconnect begin
+	if c.poisonLocked() {
+		tr.dropped, tr.droppedAt = true, at
+	}
 }
 
 // nextTransactionID returns a non-zero uint16. We avoid 0 so the value
