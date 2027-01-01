@@ -5,6 +5,21 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- A write (FC06) without an answer resets the connection instead of closing it
+  in order. The system went on sending the old write, which could reach the
+  device after a newer one.
+- A panic in `Config.Observer` is logged and no longer ends the process.
+- The `disconnected` event carries the time of the loss, not of the report, and
+  the loss of a connection is logged.
+
+### Fixed
+
+- `Close` no longer waits for a transaction on a connection opened meanwhile.
+- `Connect` no longer succeeds for a context that has ended.
+- `Connect` no longer logs while it holds up the other calls.
+
 ## [0.4.1] - 2026-12-24
 
 ### Changed

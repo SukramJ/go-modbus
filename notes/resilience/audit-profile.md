@@ -58,7 +58,7 @@ points, the documentation does not state it yet and this decision counts.
 | The device or gateway | `New` opens nothing; `Connect` ends with an error after `Config.Timeout` (5 s by default) or the context's deadline | the call on the wire ends with an error within the same limit, the connection is dropped, and every later call reports `ErrNotConnected` until the host calls `Connect` | `connect`, `do`, `failLocked` in `client.go` |
 | Name resolution | part of the dial, with the same limit; the name is resolved again at every `Connect` | not applicable | `connect` in `client.go` |
 | A device that closes an idle connection | not applicable | noticed by the next call, not before; `IsConnected` says yes until then | `IsConnected` in `client.go` |
-| The host's observer | optional | the caller waits for it; the transaction slot is free meanwhile. A panic in it: not stated | `observeRequest` in `observer.go` |
+| The host's observer | optional | the caller waits for it; the transaction slot is free meanwhile. A panic in it is logged | `notify` in `observer.go` |
 
 ## Promises
 
@@ -70,7 +70,7 @@ points, the documentation does not state it yet and this decision counts.
 | A wrong or damaged answer | an error, never a value; an error in the header drops the connection, a complete frame that is refused does not | README, "Consistency checks" |
 | Stop of the host: a cancelled context | the call on the wire ends at once | README, "Cancellation" |
 | `Close` during a call or a dial | does not wait for the device; afterwards no call is on the wire and no socket is open | README, "Cancellation"; `Close` in `client.go` |
-| `Connect` after `Close` | not stated in the documentation; the code starts a new epoch for it | `Close` in `client.go` |
+| `Connect` after `Close` | opens a new connection; the host stops its reconnect loop first. README | `Close` in `client.go` |
 | A clock that jumps | not stated | |
 | Months of running | not stated | |
 
@@ -90,7 +90,7 @@ points, the documentation does not state it yet and this decision counts.
 | `lifecycle_test.go` | cancel, deadline and `Close` during a call, a dial and the installation of the socket; a waiting call leaves with its context | real sockets: it runs on a scripted connection |
 | `TestTimeoutPoisonsConnection`, `TestConnectionDropDuringResponse` in `client_test.go` | a device that is silent or hangs up: the next call reports `ErrNotConnected` | a second `Connect` to a device that came back |
 | `TestDialFinishingAfterCloseIsDiscarded` | `Connect` after `Close` works | the same over a real socket |
-| `TestObserverMayCallBack` | an observer that calls the client again | an observer that waits for long or panics |
+| `TestObserverMayCallBack` | an observer that calls the client again | an observer that waits for long |
 | `FuzzClientHostileDevice`, `FuzzClientInterrupted` (CI job `fuzz-smoke`) | any answer, and an interruption at any read, with a second caller waiting | |
 | CI job `test` (`go test -race` on Linux and Windows) | data races in the tests above | |
 
@@ -104,6 +104,7 @@ many times in a row.
 | No retry, reconnect, backoff or pacing in the library | README, introduction; `CLAUDE.md`, "No policy in the transport" |
 | A failed write may have been applied | README |
 | A device may answer before it was asked | README, "Consistency checks" |
+| A write without an answer resets the connection; if that reset is lost, a device that serves one client stays occupied until its own timeout. Owner, 2027-01-01 | README |
 | A cancelled call costs the connection | `do` in `client.go` |
 
 ## Slices
@@ -114,5 +115,5 @@ A to C have no slice, since there is no stored state.
 
 | # | Slice (event, process) | Files | Catalogue topics | Last audit |
 | --- | --- | --- | --- | --- |
-| 1 | The device goes, stays silent and comes back, again and again for months | `client.go`, `observer.go`, `protocol/mbap.go` | E, F, I | |
-| 2 | The host stops, or its callers and its observer get in each other's way | `client.go`, `observer.go` | D, G, H | |
+| 1 | The device goes, stays silent and comes back, again and again for months | `client.go`, `observer.go`, `protocol/mbap.go` | E, F, I | 2027-01-01, on 06021b2 |
+| 2 | The host stops, or its callers and its observer get in each other's way | `client.go`, `observer.go` | D, G, H | 2027-01-01, on 06021b2 |

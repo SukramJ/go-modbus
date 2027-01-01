@@ -81,7 +81,13 @@ Behaviour worth knowing:
 - **A failed FC06 may have been applied** — when a write times out, is
   cancelled or loses its connection after the request went out, the
   device may or may not have executed it. FC06 is idempotent: repeat it,
-  or read the register back.
+  or read the register back. The connection is then reset, so that the
+  system does not deliver the old write after a newer one. If that one
+  reset is lost in a broken network, the device keeps the connection until
+  its own timeout; one that serves a single client refuses the next
+  `Connect` so long.
+- **`Close` is not final** — a later `Connect` opens a new connection. Stop
+  your reconnect loop first, then close.
 - **Unit id 0** is the broadcast address behind a Modbus serial gateway;
   set `Config.UnitID` explicitly (see its doc comment).
 - **`IsConnected` never blocks** behind an in-flight transaction — it is
